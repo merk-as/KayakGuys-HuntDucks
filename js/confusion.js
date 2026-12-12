@@ -1,0 +1,20 @@
+window.CONFUSION = [
+  { a: 'northern_shoveler', b: 'blue_winged_teal', title: 'Shoveler vs blue-winged teal',
+    tip: 'Both flash a powder-blue forewing and a green speculum, and they fly together in September. The spoon bill gives it away: a shoveler looks front-heavy with its head angled down, and it is a much bigger bird. In teal-only seasons, a shoveler is a no-shoot.' },
+  { a: 'mallard', b: 'gadwall', title: 'Hen mallard vs gadwall',
+    tip: 'Look at the speculum. A mallard shows a blue patch framed by white bars on both edges. A gadwall shows a small white square on the trailing edge of the inner wing and no blue. Backup: the gadwall has a clean white belly.' },
+  { a: 'canvasback', b: 'redhead', title: 'Canvasback vs redhead',
+    tip: 'Both have red heads and black chests, so ignore the head color. A canvasback has a bright whitish back and wings and a long sloping ski-jump profile. A redhead is gray-backed with a round head and a stockier build.' },
+  { a: 'lesser_scaup', b: 'redhead', title: 'Scaup vs redhead hen',
+    tip: 'Check the wing stripe. A scaup shows a bold white stripe on the secondaries that fades halfway out the wing. A redhead’s stripe is pale gray. Hen scaup have a crisp white patch at the base of the bill.' },
+  { a: 'wood_duck', b: 'blue_winged_teal', title: 'Wood duck vs teal in September',
+    tip: 'A wood duck flies head-up with its bill angled down and a long, square-ended tail. It is much bigger than a teal, with dark wings over a white belly and no powder-blue patch on the forewing. Teal are tiny and short-tailed and fly in tight, twisting flocks.' },
+  { a: 'green_winged_teal', b: 'blue_winged_teal', title: 'Green-winged vs blue-winged teal',
+    tip: 'A bluewing flashes a big powder-blue patch on the front of the wing. A greenwing’s forewing is plain gray-brown. Greenwings are smaller, and drakes show a white vertical shoulder bar and a creamy patch under the tail.' },
+  { a: 'gadwall', b: 'american_wigeon', title: 'Gadwall vs wigeon',
+    tip: 'Both show white on the wing. A drake wigeon has a big white patch on the leading edge of the wing. A gadwall has a small white square on the trailing edge. Gadwall also have a black rear end.' },
+  { a: 'northern_shoveler', b: 'mallard', title: 'Drake shoveler vs drake mallard',
+    tip: 'Two greenheads. A mallard has a dark chestnut chest and a pale belly. A shoveler has a white chest and a chestnut belly, plus a powder-blue forewing and a spoon bill.' },
+  { a: 'northern_pintail', b: 'mallard', title: 'Hen pintail vs hen mallard',
+    tip: 'A pintail is slim, with a long neck and a pointed tail. It has a gray bill and only a single white bar on the trailing edge of the wing.' }
+];

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f171c">
+<title>Kayak Guys - Duck Hunting ID</title>
+<meta name="description" content="Can you tell a hen mallard from a gadwall at 30 yards? A free duck identification game from Kayak Guys: pick legal birds, pass on the rest, and learn the field marks.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <canvas id="birds"></canvas>
+  <canvas id="fg"></canvas>
+  <div id="nogl"><div><b>This game needs WebGL 2.</b><br>Try the latest Safari, Chrome, Edge or Firefox.</div></div>
+
+  <div id="hud">
+    <div class="row">
+      <div class="chip head" id="score"><span class="lbl">Score</span>0</div>
+      <div class="chip head" id="timer"><span class="lbl">Time</span>1:30</div>
+      <div class="chip head" id="bag"><span class="lbl">Bag</span>0/6</div>
+    </div>
+  </div>
+  <div id="toasts"></div>
+  <div id="shells"><div class="shell"></div><div class="shell"></div><div class="shell"></div></div>
+  <button id="reloadBtn" class="reloadbtn"><span class="fill"></span><span class="ico">↻</span><span class="txt">Reload</span></button>
+  <div id="callit"><div class="q">Hold to retrieve</div><div class="opts"></div></div>
+
+  <!-- title -->
+  <div class="ov show" id="ovTitle">
+    <div class="sheet">
+      <img class="logo" src="images/logo.webp" alt="Kayak Guys">
+      <h1 class="head">Duck Hunting <span>ID</span></h1>
+      <p>Ducks are working the decoys. Some are legal. One wrong bird and the warden ends your hunt. Can you tell them apart before you pull the trigger?</p>
+      <div class="stack">
+        <button id="bHunts">Pick a hunt</button>
+        <div class="grid2"><button class="ghost" id="bGuide">Field guide</button><button class="ghost" id="bHow">How to play</button></div>
+      </div>
+      <div class="foot">Game limits only. Real regulations vary by state and season.<br>Made by <a href="https://kayakguys.com" target="_blank" rel="noopener">Kayak Guys</a>. Real gear. Real hunts. Real people.</div>
+    </div>
+  </div>
+
+  <!-- how to play -->
+  <div class="ov" id="ovHow">
+    <div class="topbar"><h2 class="head">How to play</h2><button class="ghost x" data-back>Back</button></div>
+    <div class="card">
+      <ul class="rules">
+        <li><b>Tap a duck to shoot.</b> You have 3 shells. Tap <b>Reload</b> to load them one at a time, even between flocks. An empty gun won't reload itself.</li>
+        <li><b>Read the bag limit.</b> Each hunt has its own game limits. Shooting a closed species, a hen over the limit, or past your bag is a violation, and a violation ends your hunt with a score of 0.</li>
+        <li><b>Passing is a skill.</b> Let illegal birds work the decoys and fly off. You earn points for a good pass.</li>
+        <li><b>Mind the range.</b> Every shot shows the yardage. Past about 40 yards is skybusting: you cripple birds and lose points.</li>
+        <li><b>Retrieve your birds.</b> Hold the button for the bird you dropped, first down first. Pick the right one for a bonus. You can't reload while birds are on the water.</li>
+        <li><b>Watch the wings.</b> When ducks bank over the decoys they flash the speculum and forewing patches. That's your best ID moment.</li>
+      </ul>
+    </div>
+    <div class="card"><h3 class="head">Scoring</h3>
+      <div class="stat"><span>Legal bird</span><b>+100</b></div>
+      <div class="stat"><span>Clean shot, 20-35 yds</span><b>+25</b></div>
+      <div class="stat"><span>Right bird on the first retrieve</span><b>+25</b></div>
+      <div class="stat"><span>Good pass on an illegal bird</span><b>+25</b></div>
+      <div class="stat"><span>Limit out</span><b>+150</b></div>
+      <div class="stat"><span>Violation</span><b>Hunt over, score 0</b></div>
+      <div class="stat"><span>Skybusting (45+ yds)</span><b>-50</b></div>
+    </div>
+  </div>
+
+  <!-- hunts -->
+  <div class="ov" id="ovHunts">
+    <div class="topbar"><h2 class="head">Hunts</h2><button class="ghost x" data-back>Back</button></div>
+    <div class="stack" id="huntList"></div>
+  </div>
+
+  <!-- briefing -->
+  <div class="ov" id="ovBrief">
+    <div class="topbar"><span class="kicker" id="briefKicker">Hunt</span><button class="ghost x" data-back>Back</button></div>
+    <h2 class="head" id="briefName" style="margin-top:12px"></h2>
+    <p class="small" id="briefSub"></p>
+    <div class="stack" style="margin-top:10px"><button id="bStart">Start hunt</button></div>
+    <div class="card"><h3 class="head" id="briefBagH">Bag limit</h3><ul class="rules" id="briefRules"></ul>
+      <p class="small">These are game limits, not your state's regulations. Always check current federal and state regulations before you hunt.</p></div>
+    <div class="card"><h3 class="head">What's flying</h3><div class="guide-list" id="briefBirds"></div><p class="small" id="briefTip"></p></div>
+  </div>
+
+  <!-- pause -->
+  <div class="ov" id="ovPause">
+    <h2 class="head" style="margin-top:30px">Paused</h2>
+    <div class="stack"><button id="bResume">Resume</button><button class="ghost" id="bQuit">Quit hunt</button></div>
+  </div>
+
+  <!-- results -->
+  <div class="ov" id="ovEnd">
+    <span class="kicker" style="align-self:flex-start" id="endKicker">Hunt over</span>
+    <h2 class="head" id="endTitle" style="margin-top:10px"></h2>
+    <div class="card bust" id="endBust" style="display:none"></div>
+    <div class="card">
+      <div class="stat"><span>Score</span><b id="endScore"></b></div>
+      <div class="stat"><span>Legal birds</span><b id="endLegal"></b></div>
+      <div class="stat"><span>Violations</span><b id="endViol"></b></div>
+      <div class="stat"><span>ID'd on retrieve</span><b id="endCalls"></b></div>
+      <div class="stat"><span>Good passes</span><b id="endPass"></b></div>
+      <div class="stat" style="border:0"><span>Shots</span><b id="endShots"></b></div>
+      <div class="grid-emoji" id="endGrid"></div>
+    </div>
+    <div class="stack"><button id="bShare">Share score</button><div class="grid2"><button class="ghost" id="bAgain">Hunt again</button><button class="ghost" id="bHome">Menu</button></div></div>
+    <div class="card"><h3 class="head">Your bag</h3><div class="baglist" id="endBag"></div></div>
+    <div class="card" id="endLearn"></div>
+    <div class="card"><h3 class="head">From the blind</h3>
+      <p>We hunt public water out of kayaks in Kansas. Read how we do it:</p>
+      <div class="stack">
+        <a class="btn ghost" href="https://kayakguys.com/how-to-duck-hunt-from-a-kayak/" target="_blank" rel="noopener">How to duck hunt from a kayak</a>
+        <a class="btn ghost" href="https://kayakguys.com/best-mallard-duck-decoys/" target="_blank" rel="noopener">Decoys that pull ducks in</a>
+      </div>
+    </div>
+    <div class="foot">Game limits only. Check your state's regulations. <a href="https://kayakguys.com" target="_blank" rel="noopener">kayakguys.com</a></div>
+  </div>
+
+  <!-- field guide -->
+  <div class="ov" id="ovGuide">
+    <div class="topbar"><h2 class="head">Field guide</h2><button class="ghost x" data-back>Back</button></div>
+    <p class="small">Tap a duck for more details.</p>
+    <div class="guide-list" id="guideList"></div>
+    <div class="card" id="pairs"></div>
+  </div>
+  <div class="ov" id="ovGDetail">
+    <div class="topbar"><h2 class="head" id="gdName"></h2><button class="ghost x" id="gdBack">Back</button></div>
+    <div id="gdetail">
+      <div class="card"><div class="small" style="margin-bottom:6px">Drake</div><canvas id="gdDrake"></canvas><ul class="marks" id="gdDrakeMarks"></ul></div>
+      <div class="card"><div class="small" style="margin-bottom:6px">Hen</div><canvas id="gdHen"></canvas><ul class="marks" id="gdHenMarks"></ul></div>
+      <div class="card"><h3 class="head">In flight</h3><p id="gdTip"></p><p class="small" id="gdFlight"></p><p class="small" id="gdLook"></p></div>
+    </div>
+  </div>
+
+  <button class="ghost mute" id="bMute">Sound: on</button>
+</div>
+<script src="js/species.js"></script>
+<script src="js/confusion.js"></script>
+<script src="js/d3engine.js"></script>
+<script src="js/d3renderer.js"></script>
+<script src="js/birds3d.js"></script>
+<script src="js/scene2d.js"></script>
+<script src="js/thumbs.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

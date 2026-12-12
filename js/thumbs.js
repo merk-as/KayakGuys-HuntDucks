@@ -1,0 +1,25 @@
+/* Field guide thumbnails: images/thumbs/<species>_<sex>.webp */
+window.THUMBS = {
+ "mallard_drake": "images/thumbs/mallard_drake.webp",
+ "mallard_hen": "images/thumbs/mallard_hen.webp",
+ "green_winged_teal_drake": "images/thumbs/green_winged_teal_drake.webp",
+ "green_winged_teal_hen": "images/thumbs/green_winged_teal_hen.webp",
+ "blue_winged_teal_drake": "images/thumbs/blue_winged_teal_drake.webp",
+ "blue_winged_teal_hen": "images/thumbs/blue_winged_teal_hen.webp",
+ "northern_pintail_drake": "images/thumbs/northern_pintail_drake.webp",
+ "northern_pintail_hen": "images/thumbs/northern_pintail_hen.webp",
+ "gadwall_drake": "images/thumbs/gadwall_drake.webp",
+ "gadwall_hen": "images/thumbs/gadwall_hen.webp",
+ "american_wigeon_drake": "images/thumbs/american_wigeon_drake.webp",
+ "american_wigeon_hen": "images/thumbs/american_wigeon_hen.webp",
+ "northern_shoveler_drake": "images/thumbs/northern_shoveler_drake.webp",
+ "northern_shoveler_hen": "images/thumbs/northern_shoveler_hen.webp",
+ "wood_duck_drake": "images/thumbs/wood_duck_drake.webp",
+ "wood_duck_hen": "images/thumbs/wood_duck_hen.webp",
+ "canvasback_drake": "images/thumbs/canvasback_drake.webp",
+ "canvasback_hen": "images/thumbs/canvasback_hen.webp",
+ "redhead_drake": "images/thumbs/redhead_drake.webp",
+ "redhead_hen": "images/thumbs/redhead_hen.webp",
+ "lesser_scaup_drake": "images/thumbs/lesser_scaup_drake.webp",
+ "lesser_scaup_hen": "images/thumbs/lesser_scaup_hen.webp"
+};
