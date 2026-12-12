@@ -108,36 +108,6 @@ function kayakTex() {
   });
 }
 
-// tree silhouettes for the treeline: white shapes on transparent, tinted by the material
-function treeTex(seed) {
-  const R = rng(seed);
-  return canvasTex(2048, 256, (g, w, h) => {
-    g.fillStyle = '#fff';
-    const base = h - 2;
-    // undergrowth / brush line so there are no gaps at the bottom
-    for (let x = 0; x < w; x += 3) { const bh = 14 + 10 * Math.sin(x * 0.011) + R() * 10; g.fillRect(x, base - bh, 4, bh + 2); }
-    let x = -20;
-    while (x < w + 20) {
-      const kind = R(), th = h * (0.32 + R() * 0.6), cx = x;
-      if (kind < 0.2) { // cedar / conifer
-        const cw = th * 0.28; g.beginPath(); g.moveTo(cx, base - th);
-        for (let k = 0; k <= 12; k++) { const t = k / 12, yy = base - th + t * th * 0.92, ww = cw * t * (0.8 + R() * 0.4); g.lineTo(cx + ww, yy); }
-        for (let k = 12; k >= 0; k--) { const t = k / 12, yy = base - th + t * th * 0.92, ww = cw * t * (0.8 + R() * 0.4); g.lineTo(cx - ww, yy); }
-        g.closePath(); g.fill();
-      } else { // cottonwood / willow: trunk, branches, leafy clumps
-        g.fillRect(cx - 2, base - th * 0.5, 4, th * 0.5);
-        const crownW = th * (0.35 + R() * 0.35), crownH = th * 0.65;
-        g.beginPath(); g.ellipse(cx, base - th + crownH * 0.5, crownW * 0.82, crownH * 0.45, 0, 0, 7); g.fill(); // solid core
-        for (let k = 0; k < 90; k++) {
-          const a = R() * Math.PI * 2, rr = Math.sqrt(R());
-          const px = cx + Math.cos(a) * crownW * rr, py = base - th + crownH * 0.5 + Math.sin(a) * crownH * 0.5 * rr;
-          const r = 6 + R() * 12; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
-        }
-      }
-      x += 10 + R() * (R() < 0.12 ? 90 : 34); // mostly tight, now and then a gap
-    }
-  }, true);
-}
 // marsh grass and cattails seen from across the water: many thin blades and seed heads
 function grassTex(seed, p) {
   const R = rng(seed);
@@ -203,6 +173,91 @@ function cattailGeo() {
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return out;
 }
+// ---------------------------------------------------------------------
+//  Marsh plants: smartweed, bulrush and millet, built from simple parts with vertex colours.
+//  Heights are normalised to 1 (the instance scale sets the real height) so they sway like the reeds.
+// ---------------------------------------------------------------------
+function colored(geo, col) {
+  geo = geo.index ? geo.toNonIndexed() : geo; const c = new THREE.Color(col), a = [];
+  for (let i = 0; i < geo.attributes.position.count; i++) a.push(c.r, c.g, c.b);
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(a, 3));
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  geo.deleteAttribute('uv'); return geo;
+}
+function mergeParts(parts) {
+  const n = parts.reduce((s, g) => s + g.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let o = 0; for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); col.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
+function leafGeo(len, wid) { // lance-shaped leaf lying along +x from the stem
+  const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(len * 0.4, wid, len, 0); sh.quadraticCurveTo(len * 0.4, -wid, 0, 0);
+  return new THREE.ShapeGeometry(sh, 3);
+}
+// smartweed: jointed reddish stems that branch, lance leaves (browning by duck season), dense seed spikes
+function smartweedGeo(seed) {
+  const R = rng(seed), parts = [];
+  const stems = ['#6b3a28', '#5e3624', '#74432c'], leaves = ['#6a6633', '#776738', '#856a3a', '#5a5e30', '#8c7846', '#66572f'], spikes = ['#7a4440', '#5e2e2c', '#8a5048', '#4e2a22'];
+  for (let s = 0; s < 8; s++) {
+    const lean = (R() - 0.5) * 0.9, rot = R() * Math.PI * 2, h = 0.6 + R() * 0.4;
+    const stem = new THREE.CylinderGeometry(0.008, 0.013, h, 4, 3); stem.translate(0, h / 2, 0);
+    stem.rotateZ(lean); stem.rotateY(rot); parts.push(colored(stem, stems[(R() * 3) | 0]));
+    const top = new THREE.Vector3(0, h, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), lean).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot);
+    for (let k = 0; k < 6; k++) { // leaves along the stem, drooping out
+      const t = 0.2 + k * 0.14, L = leafGeo(0.2 + R() * 0.12, 0.045);
+      L.rotateZ(-0.3 - R() * 0.6); L.rotateY(R() * Math.PI * 2);
+      L.translate(top.x * t, top.y * t, top.z * t); parts.push(colored(L, leaves[(R() * leaves.length) | 0]));
+    }
+    for (let k = 0; k < 3; k++) { // seed spikes nodding at the tip
+      const sp = new THREE.CylinderGeometry(0.012, 0.018, 0.13, 5); sp.translate(0, 0.065, 0);
+      sp.rotateZ((R() - 0.5) * 1.2); sp.rotateX((R() - 0.5) * 0.8);
+      sp.translate(top.x + (R() - 0.5) * 0.04, top.y, top.z + (R() - 0.5) * 0.04); parts.push(colored(sp, spikes[(R() * spikes.length) | 0]));
+    }
+  }
+  return mergeParts(parts);
+}
+// hardstem bulrush: straight dark round stems with a little brown tuft near the top
+function bulrushGeo(seed) {
+  const R = rng(seed), parts = [];
+  for (let s = 0; s < 9; s++) {
+    const h = 0.75 + R() * 0.25, a = R() * 6.28, r = R() * 0.08;
+    const st = new THREE.CylinderGeometry(0.004, 0.007, h, 4, 3); st.translate(0, h / 2, 0); st.rotateZ((R() - 0.5) * 0.15); st.translate(Math.cos(a) * r, 0, Math.sin(a) * r);
+    parts.push(colored(st, R() < 0.5 ? '#4d5333' : '#5b5a36'));
+    const tf = new THREE.SphereGeometry(0.02, 5, 4); tf.scale(1, 1.6, 1); tf.translate(Math.cos(a) * r, h * 0.88, Math.sin(a) * r);
+    parts.push(colored(tf, '#6e4a2c'));
+  }
+  return mergeParts(parts);
+}
+// wild millet: arching tan blades with heavy drooping seed heads
+function milletGeo(seed) {
+  const R = rng(seed), parts = [];
+  for (let s = 0; s < 7; s++) {
+    const a = R() * 6.28, h = 0.7 + R() * 0.3, lean = 0.15 + R() * 0.3;
+    const st = new THREE.CylinderGeometry(0.004, 0.007, h, 4, 3); st.translate(0, h / 2, 0); st.rotateZ(lean); st.rotateY(a);
+    parts.push(colored(st, '#a88d55'));
+    const top = new THREE.Vector3(0, h, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), lean).applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+    const hd = new THREE.CylinderGeometry(0.012, 0.025, 0.16, 5); hd.translate(0, -0.08, 0); hd.rotateZ(lean + 0.9); hd.rotateY(a); hd.translate(top.x, top.y, top.z);
+    parts.push(colored(hd, R() < 0.5 ? '#7a5a2e' : '#8e6c38'));
+    const L = leafGeo(0.3, 0.02); L.rotateZ(0.5 + R() * 0.5); L.rotateY(R() * 6.28); L.translate(top.x * 0.4, top.y * 0.4, top.z * 0.4);
+    parts.push(colored(L, '#9a8450'));
+  }
+  return mergeParts(parts);
+}
+// place one kind of plant at spots [x, z, height] (three coordinates)
+function plantField(geo, spots, R, tintRange = 0.25) {
+  const mesh = new THREE.InstancedMesh(geo, swayMat({ vertexColors: true, emissive: new THREE.Color(0.06, 0.05, 0.035) }), Math.max(1, spots.length));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color();
+  spots.forEach(([x, z, h], i) => {
+    v.set(x, -0.05, z); q.setFromEuler(new THREE.Euler((R() - 0.5) * 0.15, R() * 6.28, (R() - 0.5) * 0.15));
+    const w = h * (1.1 + R() * 0.7); s.set(w, h, w); m4.compose(v, q, s); mesh.setMatrixAt(i, m4);
+    const k = 1 - tintRange / 2 + R() * tintRange; mesh.setColorAt(i, c.setRGB(k, k * (0.95 + R() * 0.08), k * 0.95));
+  });
+  mesh.count = spots.length; mesh.frustumCulled = false;
+  return mesh;
+}
+
 function reedField(spots, p, R, near) {
   // spots: [x, z, height] in three coordinates
   const blades = new THREE.InstancedMesh(bladeGeo(), swayMat({ color: '#ffffff', emissive: c3(p.grassDark).multiplyScalar(0.35) }), spots.length * 3);
@@ -325,12 +380,12 @@ W3.build = function (name, seed = 7) {
     const segs = 160, g = new THREE.BufferGeometry(), pos = [], idx = [];
     for (let i = 0; i <= segs; i++) {
       const a = i / segs * Math.PI * 2, r = 1500;
-      const h = 22 + 26 * Math.sin(a * 3 + 1) * Math.sin(a * 7 + 2) + 14 * Math.sin(a * 13);
-      pos.push(Math.sin(a) * r, -2, -Math.cos(a) * r, Math.sin(a) * r, Math.max(6, h), -Math.cos(a) * r);
+      const h = 9 + 7 * Math.sin(a * 3 + 1) * Math.sin(a * 7 + 2) + 4 * Math.sin(a * 13); // a low prairie rise, no trees
+      pos.push(Math.sin(a) * r, -2, -Math.cos(a) * r, Math.sin(a) * r, Math.max(3, h), -Math.cos(a) * r);
       if (i < segs) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
     }
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    groups.bg.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c3(P.hillFar), side: THREE.DoubleSide, fog: false, transparent: true, opacity: 0.75 })));
+    groups.bg.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c3(P.hillFar), side: THREE.DoubleSide, fog: false, transparent: true, opacity: 0.4 })));
   }
 
   // shoreline: open water ahead, the far bank at 150-260 yd, reeds close in behind and beside the blind
@@ -359,16 +414,12 @@ W3.build = function (name, seed = 7) {
     groups.bg.add(new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   }
 
-  // treeline: two bands of painted tree silhouettes wrapped around the marsh, the far one paler in the haze
-  for (const [r, h, col, seed, rep, y0, haze] of [[760, 50, P.treeFar, 21, 7, -4, 0.3], [470, 36, P.treeNear, 22, 9, -3, 0.12]]) {
-    const tex = treeTex(seed);
-    tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(rep, 1);
-    const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true);
-    g.translate(0, h / 2 + y0, 0);
-    // fixed haze instead of fog: fog on a cut-out band leaves bright speckles where it thins
-    const m = new THREE.MeshBasicMaterial({ map: tex, color: c3(col).lerp(c3(P.mist), haze), side: THREE.BackSide, transparent: false, alphaTest: 0.5, fog: false });
-    const band = new THREE.Mesh(g, m); band.rotation.y = R() * 6.28; band.renderOrder = -2;
-    groups.bg.add(band);
+  // the far marsh: no trees, just more marsh fading into the haze (distant cattail and bulrush bands)
+  for (const [r, h, seed, haze, rep] of [[900, 9, 41, 0.55, 40], [560, 6, 42, 0.3, 30]]) {
+    const tex = grassTex(seed, P); tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(rep, 1);
+    const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true); g.translate(0, h / 2 - 0.5, 0);
+    const m = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(0.8, 0.8, 0.8).lerp(c3(P.mist), haze), side: THREE.BackSide, alphaTest: 0.5, fog: false });
+    groups.bg.add(new THREE.Mesh(g, m));
   }
 
   // the marsh edge: thick bands of cattail and grass along the bank, so the shore reads as a wall of marsh
@@ -457,13 +508,38 @@ W3.build = function (name, seed = 7) {
   for (const [gx, gz, gr] of [[-70, 120, 12], [85, 140, 15], [-115, 40, 10], [120, 60, 11]]) {
     for (let i = 0; i < (low ? 150 : 320); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * gr; bank.push([gx + Math.cos(a) * rr, -(gz + Math.sin(a) * rr * 0.6), lerp(1.2, 2.4, R())]); }
   }
-  // the hide: thick behind and beside you, open in front
-  for (let i = 0; i < (low ? 500 : 900); i++) {
-    const az = (R() - 0.5) * Math.PI * 2, r = lerp(2.2, 16, Math.pow(R(), 0.7));
-    const gx = Math.sin(az) * r, gz = Math.cos(az) * r; // game frame
-    if (gz > 1.2 && Math.abs(gx) < 1.6 + gz * 0.55) continue; // shooting lane
-    (r < 9 ? nearCover : bank).push([gx, -gz, lerp(1.1, 2.2, R())]);
+  // the hide: a few cattails behind you, and thick smartweed all round the kayak with a lane open in front
+  const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
+  for (let i = 0; i < (low ? 260 : 480); i++) {
+    const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
+    const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
+    if (gz > 0 || lane(gx, gz, 2)) continue; // cattails only behind you
+    (r < 9 ? nearCover : bank).push([gx, -gz, lerp(1.2, 2.3, R())]);
   }
+  const weedNear = [], weedFar = [], rushes = [], millet = [];
+  for (let i = 0; i < (low ? 900 : 1900); i++) { // smartweed bed you are tucked into
+    const az = (R() - 0.5) * Math.PI * 2, r = lerp(0.55, 14, Math.pow(R(), 1.35));
+    const gx = Math.sin(az) * r * 1.15, gz = Math.cos(az) * r;
+    const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.42 * Math.sqrt(1 - u * u) + 0.45) continue; // keep clear of the kayak
+    if (r < 1.4 && gz > -0.3) continue; // nothing right in your face
+    let h = lerp(0.55, 1.15, R()) * (r < 2 ? 0.85 : 1);
+    if (lane(gx, gz, 0.7)) { if (gz > 6 || gz < 1.4) continue; h = lerp(0.2, 0.42, R()); } // only low weed off the bow, below the decoys
+    (r < 8 ? weedNear : weedFar).push([gx, -gz, h]);
+  }
+  // smartweed beds and bulrush clumps out on the water, off to the sides of the spread
+  const beds = [[-38, 28, 9], [44, 36, 11], [-60, 70, 14], [58, 95, 12], [-24, 120, 10], [92, 40, 10], [-95, 45, 12]];
+  for (const [bx, bz, br] of beds) {
+    for (let i = 0; i < (low ? 60 : 130); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; weedFar.push([bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.6, 1.2, R())]); }
+    for (let i = 0; i < (low ? 8 : 18); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; rushes.push([bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.4, 2.2, R())]); }
+  }
+  // millet and smartweed in front of the cattails along the bank
+  for (let i = 0; i < (low ? 900 : 2000); i++) {
+    const az = (R() - 0.5) * Math.PI * 2, r = shore(az) - 2 - R() * 10;
+    const spot = [Math.sin(az) * r, -Math.cos(az) * r, lerp(0.8, 1.4, R())];
+    (R() < 0.55 ? millet : weedFar).push(spot);
+  }
+  groups.fg.add(plantField(smartweedGeo(51), weedNear, R));
+  groups.bg.add(plantField(smartweedGeo(52), weedFar, R), plantField(bulrushGeo(53), rushes, R, 0.15), plantField(milletGeo(54), millet, R));
   groups.bg.add(...reedField(bank, P, R, false));
   groups.fg.add(...reedField(nearCover, P, R, true));
 
