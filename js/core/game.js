@@ -159,6 +159,10 @@
       const z = lerp(32, 62, r()), y = lerp(7, 17, r());
       pts = [{ p: [-side * (z * 0.75 + 8), y + 2, z + 6], v: 11 }, { p: [0, y, z], v: 11 }, { p: [side * (z * 0.75 + 8), y + 3, z - 4], v: 11 }];
     }
+    // fly in from far off and leave the same way, so birds never pop in or out of view
+    const LEAD = 140, ext = (a, b, up) => { const d = a.map((v, i) => v - b[i]), L = Math.hypot(...d) || 1; const o = a.map((v, i) => v + d[i] / L * LEAD); o[1] += up; return o; };
+    pts.unshift({ p: ext(pts[0].p, pts[1].p, 14), v: pts[0].v * 1.1, m: 'flap', roll: 0 });
+    pts.push({ p: ext(pts[pts.length - 1].p, pts[pts.length - 2].p, 16), v: pts[pts.length - 1].v * 1.15, m: 'flap', roll: 0 });
     pts.forEach(q => { q.v *= spd; q.m = q.m || 'flap'; q.roll = q.roll || 0; q.p[1] += EYE - 1; }); // paths were laid out for a 1 yd eye
     // timing by segment length
     const T = [0];
@@ -438,7 +442,7 @@
     Object.assign(G, { state: 'play', t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], score: 0, bag: [], shells: TUNE.shells, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, limitTimer: 0, bust: null, bustT: 0 });
     // flock schedule (deterministic for the daily hunt)
     const r = G.rng; G.schedule = [];
-    let t = 1.2; while (t < 80) { G.schedule.push(t); t += lerp(5.2, 8.5, r()); }
+    let t = 0.5; while (t < 72) { G.schedule.push(t); t += lerp(5.2, 8.5, r()); }
     G.spawnR = mulberry(G.seed ^ 0xabcdef);
     showOnly(null); $('#hud').style.display = 'block'; $('#shells').style.display = 'flex'; $('#reloadBtn').style.display = 'block'; closeCallIt(); updateReloadUI();
     updateShells(); updateHud();

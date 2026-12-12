@@ -81,17 +81,6 @@ function canvasTex(w, h, paint, repeat) {
   t.anisotropy = 4;
   return t;
 }
-function cloudTex(seed) {
-  const R = rng(seed);
-  return canvasTex(256, 128, (g) => {
-    for (let i = 0; i < 26; i++) {
-      const x = 40 + R() * 176, y = 50 + R() * 40, r = 16 + R() * 34;
-      const grd = g.createRadialGradient(x, y - r * 0.2, 0, x, y, r);
-      grd.addColorStop(0, 'rgba(255,255,255,0.6)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    }
-  });
-}
 // woodland camo for the kayak deck, with the bungee X's and pad eyes, laid out bow (top) to cockpit (bottom)
 function kayakTex() {
   const R = rng(4242);
@@ -117,6 +106,56 @@ function kayakTex() {
     // carry toggle at the bow
     g.strokeStyle = '#121210'; g.lineWidth = 5; g.beginPath(); g.ellipse(w / 2, 26, 14, 9, 0, 0, 7); g.stroke();
   });
+}
+
+// tree silhouettes for the treeline: white shapes on transparent, tinted by the material
+function treeTex(seed) {
+  const R = rng(seed);
+  return canvasTex(2048, 256, (g, w, h) => {
+    g.fillStyle = '#fff';
+    const base = h - 2;
+    // undergrowth / brush line so there are no gaps at the bottom
+    for (let x = 0; x < w; x += 3) { const bh = 14 + 10 * Math.sin(x * 0.011) + R() * 10; g.fillRect(x, base - bh, 4, bh + 2); }
+    let x = -20;
+    while (x < w + 20) {
+      const kind = R(), th = h * (0.32 + R() * 0.6), cx = x;
+      if (kind < 0.2) { // cedar / conifer
+        const cw = th * 0.28; g.beginPath(); g.moveTo(cx, base - th);
+        for (let k = 0; k <= 12; k++) { const t = k / 12, yy = base - th + t * th * 0.92, ww = cw * t * (0.8 + R() * 0.4); g.lineTo(cx + ww, yy); }
+        for (let k = 12; k >= 0; k--) { const t = k / 12, yy = base - th + t * th * 0.92, ww = cw * t * (0.8 + R() * 0.4); g.lineTo(cx - ww, yy); }
+        g.closePath(); g.fill();
+      } else { // cottonwood / willow: trunk, branches, leafy clumps
+        g.fillRect(cx - 2, base - th * 0.5, 4, th * 0.5);
+        const crownW = th * (0.35 + R() * 0.35), crownH = th * 0.65;
+        g.beginPath(); g.ellipse(cx, base - th + crownH * 0.5, crownW * 0.82, crownH * 0.45, 0, 0, 7); g.fill(); // solid core
+        for (let k = 0; k < 90; k++) {
+          const a = R() * Math.PI * 2, rr = Math.sqrt(R());
+          const px = cx + Math.cos(a) * crownW * rr, py = base - th + crownH * 0.5 + Math.sin(a) * crownH * 0.5 * rr;
+          const r = 6 + R() * 12; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
+        }
+      }
+      x += 10 + R() * (R() < 0.12 ? 90 : 34); // mostly tight, now and then a gap
+    }
+  }, true);
+}
+// marsh grass and cattails seen from across the water: many thin blades and seed heads
+function grassTex(seed, p) {
+  const R = rng(seed);
+  const cols = [p.grass, p.grassLit, p.grassDark, p.marsh].map((c) => `rgb(${c[0]},${c[1]},${c[2]})`);
+  return canvasTex(1024, 128, (g, w, h) => {
+    g.fillStyle = cols[2]; g.fillRect(0, h - 22, w, 22); // dense base
+    for (let i = 0; i < 2600; i++) {
+      const x = R() * w, bh = h * (0.25 + R() * 0.7), lean = (R() - 0.5) * 14;
+      g.strokeStyle = cols[(R() * cols.length) | 0]; g.globalAlpha = 0.7 + R() * 0.3; g.lineWidth = 0.8 + R() * 1.4;
+      g.beginPath(); g.moveTo(x, h); g.quadraticCurveTo(x + lean * 0.3, h - bh * 0.6, x + lean, h - bh); g.stroke();
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 160; i++) { // cattail heads
+      const x = R() * w, y = h * (0.05 + R() * 0.3);
+      g.strokeStyle = cols[0]; g.lineWidth = 1; g.beginPath(); g.moveTo(x, h); g.lineTo(x, y); g.stroke();
+      g.fillStyle = '#4a3020'; g.fillRect(x - 1.6, y + 3, 3.2, 9);
+    }
+  }, true);
 }
 
 // ---------------------------------------------------------------------
@@ -242,32 +281,44 @@ W3.build = function (name, seed = 7) {
   groups.bg.add(hemi, sun);
   groups.fg.add(hemi.clone(), sun.clone());
   
-  // sky dome
+  // sky dome, with a cloud deck painted in the shader (fbm noise on a flat layer overhead)
   skyMat = new THREE.ShaderMaterial({
-    uniforms: Object.assign({}, skyU),
+    uniforms: Object.assign({}, skyU, {
+      uCover: { value: P.cover }, uLit: { value: v3(P.cloudLit) }, uDark: { value: v3(P.cloudDark) }, uSunDir: { value: sunDir },
+      uTime: { value: 0 }, uSeed: { value: R() * 100 },
+    }),
     vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `varying vec3 vD; ${SKY_GLSL}
-      void main(){ vec3 d = normalize(vD); vec3 c = skyCol(vec3(d.x, max(d.y, 0.0), d.z)); gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
+      uniform float uCover; uniform vec3 uLit; uniform vec3 uDark; uniform vec3 uSunDir; uniform float uTime; uniform float uSeed;
+      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float nz(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+      float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++){ s += a * nz(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+      void main(){
+        vec3 d = normalize(vD);
+        vec3 c = skyCol(vec3(d.x, max(d.y, 0.0), d.z));
+        if (d.y > 0.0) {
+          // project onto a flat cloud layer; clouds bunch up and flatten toward the horizon like a real deck
+          vec2 uv = d.xz / (d.y + 0.06) * 0.55 + vec2(uSeed, uTime * 0.004);
+          vec2 warp = vec2(fbm(uv * 0.6 + 3.1), fbm(uv * 0.6 + 7.4)) - 0.5;
+          float n = fbm(uv + warp * 1.2);
+          float dens = smoothstep(1.0 - uCover - 0.05, 1.0 - uCover + 0.25, n) * smoothstep(0.0, 0.09, d.y);
+          // self shading: sample toward the sun; thick parts go dark underneath, edges catch the light
+          vec2 toSun = normalize(uSunDir.xz + vec2(1e-4)) * 0.18;
+          float n2 = fbm(uv + toSun + warp * 1.2);
+          float shade = clamp(0.55 + (n - n2) * 3.0, 0.0, 1.0);
+          float sunNear = pow(max(dot(d, uSunDir), 0.0), 6.0);
+          vec3 cc = mix(uDark, uLit, clamp(shade * 0.8 + sunNear * 0.6 - dens * 0.25, 0.0, 1.0));
+          cc = mix(cc, c, smoothstep(0.25, 0.0, d.y) * 0.45); // haze the far clouds into the sky
+          c = mix(c, cc, clamp(dens * 1.05, 0.0, 0.97));
+        }
+        gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
       #include <colorspace_fragment>
       }`,
     side: THREE.BackSide, depthWrite: false, toneMapped: false,
   });
-  sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 40, 20), skyMat);
+  sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), skyMat);
   sky.renderOrder = -10; sky.frustumCulled = false;
   groups.bg.add(sky);
-
-  // clouds: soft sprites, lit on the sun side
-  const nClouds = Math.round(lerp(10, 60, P.cover));
-  const ctex = [cloudTex(11), cloudTex(12), cloudTex(13)];
-  for (let i = 0; i < nClouds; i++) {
-    const az = (R() - 0.5) * Math.PI * 1.9, el = lerp(0.04, 0.5, Math.pow(R(), 1.4)), r = 1800;
-    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
-    const lit = clamp(dir.dot(sunDir) * 0.5 + 0.5, 0, 1);
-    const m = new THREE.SpriteMaterial({ map: ctex[i % 3], transparent: true, depthWrite: false, fog: false, color: c3(P.cloudDark).lerp(c3(P.cloudLit), lit), opacity: skyName === 'overcast' ? 0.55 : 0.85 });
-    const s = new THREE.Sprite(m); s.position.copy(dir.multiplyScalar(r));
-    const sc = lerp(500, 1100, R()) * (skyName === 'overcast' ? 1.6 : 1); s.scale.set(sc, sc * 0.38, 1);
-    s.renderOrder = -5; groups.bg.add(s);
-  }
 
   // far hills: a low ridge all the way round, softened by fog
   {
@@ -308,27 +359,52 @@ W3.build = function (name, seed = 7) {
     groups.bg.add(new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   }
 
-  // treeline: two bands of rounded crowns, far (blue-grey) and near (dark)
-  for (const [band, r0, r1, n, col] of [['far', 650, 800, low ? 300 : 560, P.treeFar], ['near', 400, 480, low ? 200 : 340, P.treeNear]]) {
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), base = c3(col);
-    for (let i = 0; i < n; i++) {
-      const az = (R() - 0.5) * Math.PI * 2;
-      if (band === 'near' && Math.abs(Math.sin(az * 2.3 + 1)) < 0.25) { i--; if (R() < 0.02) break; continue; } // gaps in the near trees
-      const r = lerp(r0, r1, R()), h = lerp(6, 15, Math.pow(R(), 1.5)) * (band === 'far' ? 1.4 : 1);
-      v.set(Math.sin(az) * r, h * 0.6 + R() * 3, -Math.cos(az) * r);
-      s.set(lerp(4, 9, R()), h, lerp(4, 9, R())); q.setFromEuler(new THREE.Euler(0, R() * 6, 0));
-      m4.compose(v, q, s); mesh.setMatrixAt(i, m4); mesh.setColorAt(i, base.clone().multiplyScalar(0.85 + R() * 0.3));
+  // treeline: two bands of painted tree silhouettes wrapped around the marsh, the far one paler in the haze
+  for (const [r, h, col, seed, rep, y0, haze] of [[760, 50, P.treeFar, 21, 7, -4, 0.3], [470, 36, P.treeNear, 22, 9, -3, 0.12]]) {
+    const tex = treeTex(seed);
+    tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(rep, 1);
+    const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true);
+    g.translate(0, h / 2 + y0, 0);
+    // fixed haze instead of fog: fog on a cut-out band leaves bright speckles where it thins
+    const m = new THREE.MeshBasicMaterial({ map: tex, color: c3(col).lerp(c3(P.mist), haze), side: THREE.BackSide, transparent: false, alphaTest: 0.5, fog: false });
+    const band = new THREE.Mesh(g, m); band.rotation.y = R() * 6.28; band.renderOrder = -2;
+    groups.bg.add(band);
+  }
+
+  // the marsh edge: thick bands of cattail and grass along the bank, so the shore reads as a wall of marsh
+  for (const [off, h, seed, tone] of [[18, 4.2, 31, 0.8], [6, 3.0, 32, 1.0], [-2, 2.2, 33, 1.12]]) {
+    const segs = 360, pos = [], uv = [], idx = [];
+    let len = 0, prev = null;
+    for (let i = 0; i <= segs; i++) {
+      const az = (i / segs - 0.5) * Math.PI * 2, r = shore(az) + off;
+      const x = Math.sin(az) * r, z = -Math.cos(az) * r;
+      if (prev) len += Math.hypot(x - prev[0], z - prev[1]); prev = [x, z];
+      const u = len / (h * 5);
+      pos.push(x, -0.3, z, x, h, z); uv.push(u, 0, u, 1);
+      if (i < segs) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
     }
-    groups.bg.add(mesh);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const tex = grassTex(seed, P); tex.wrapS = THREE.RepeatWrapping;
+    const m = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(tone, tone, tone), side: THREE.DoubleSide, transparent: true, alphaTest: 0.4 });
+    groups.bg.add(new THREE.Mesh(g, m));
+  }
+
+  // a few dead snags standing in the water off to the sides
+  {
+    const mat = new THREE.MeshLambertMaterial({ color: c3(P.treeNear).multiplyScalar(1.2) });
+    for (const [x, z, h] of [[-62, 95, 5], [-66, 99, 3.5], [74, 120, 6], [96, 70, 4], [-95, 150, 7]]) {
+      const trunk = new THREE.CylinderGeometry(0.08, 0.22, h, 6); trunk.translate(0, h / 2, 0);
+      const t = new THREE.Mesh(trunk, mat); t.position.set(x, 0, -z); t.rotation.z = (R() - 0.5) * 0.2; groups.bg.add(t);
+      for (let k = 0; k < 3; k++) { const br = new THREE.CylinderGeometry(0.03, 0.07, h * 0.35, 4); br.translate(0, h * 0.17, 0); const b = new THREE.Mesh(br, mat); b.position.set(x, h * (0.55 + k * 0.12), -z); b.rotation.set((R() - 0.5) * 1.6, R() * 6, (R() - 0.5) * 1.6); groups.bg.add(b); }
+    }
   }
 
   // water
   waterMat = new THREE.ShaderMaterial({
     uniforms: Object.assign({}, skyU, {
       uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: sunDir },
-      uDeep: { value: v3(P.deep) }, uShoreCol: { value: v3(P.treeNear) }, uGlit: { value: v3(P.glitter || [0, 0, 0]) }, uHasGlit: { value: P.glitter ? 1 : 0 },
+      uDeep: { value: v3(P.deep) }, uShoreCol: { value: v3(P.treeNear).lerp(v3(P.grassDark), 0.55) }, uGlit: { value: v3(P.glitter || [0, 0, 0]) }, uHasGlit: { value: P.glitter ? 1 : 0 },
       uFog: { value: v3(P.mist) }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far },
       uWind: { value: sway.uWind.value }, uStr: { value: sway.uStr },
     }),
@@ -359,7 +435,7 @@ W3.build = function (name, seed = 7) {
         float bank = smoothstep(0.075, 0.012, Rf.y) * smoothstep(25.0, 140.0, dist);
         refl = mix(refl, uShoreCol, bank * 0.8);
         vec3 c = mix(uDeep, refl, clamp(fres * 1.1, 0.0, 1.0));
-        if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 180.0); c += uGlit * s * 1.6; }
+        if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 180.0); c += uGlit * s * 1.1; }
         c = mix(c, uFog, smoothstep(uFogNear, uFogFar, dist));
         gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
         #include <colorspace_fragment>
@@ -372,7 +448,7 @@ W3.build = function (name, seed = 7) {
 
   // reeds along the bank, a few points of cover out on the water, and the hunter's own hide
   const bank = [], nearCover = [];
-  const nBank = low ? 4200 : 9000;
+  const nBank = low ? 2500 : 5500;
   for (let i = 0; i < nBank; i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = shore(az) + (R() - 0.35) * 18;
     bank.push([Math.sin(az) * r, -Math.cos(az) * r, lerp(1.4, 2.8, R())]);
@@ -498,6 +574,7 @@ W3.palette = () => P;
 W3.render = function (t) {
   if (!scene) return;
   sway.uTime.value = t;
+  if (skyMat && skyMat.uniforms.uTime) skyMat.uniforms.uTime.value = t;
   if (waterMat) { waterMat.uniforms.uTime.value = t; waterMat.uniforms.uCam.value.copy(camera.position); }
   if (W3.kayak) W3.kayak.rotation.z = Math.sin(t * 0.8) * 0.01;
   bgR.render(scene, camera);
