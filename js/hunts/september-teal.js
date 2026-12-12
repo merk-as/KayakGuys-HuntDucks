@@ -7,6 +7,7 @@
   name: 'September Teal',
   sub: 'Early teal season. Drakes are still in drab eclipse feathers.',
   sky: 'clear', // dawn, clear or overcast
+  scene: { water: 'pond', season: 0.15, plants: { smartweed: 1, millet: 0.8, sedge: 0.7, cattail: 0.4, bulrush: 0.1 } }, // small early-season marsh pond
   eclipse: true, // drakes still in drab eclipse plumage (they use the hen look)
   mix: { blue_winged_teal: 38, green_winged_teal: 22, wood_duck: 13, northern_shoveler: 15, mallard: 8, american_wigeon: 4 },
   rules: { bag: 6, only: ['blue_winged_teal', 'green_winged_teal'] },

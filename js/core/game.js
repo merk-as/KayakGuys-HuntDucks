@@ -57,10 +57,10 @@
 
   // ---------- background ----------
   // the marsh for each hunt's sky is built in 3D (World3D.build); this only rebuilds it when the sky changes
-  let skyName = 'dawn';
+  let skyName = 'dawn', sceneOpts = null; // sceneOpts: the hunt's own marsh (water, season, plants)
   function buildBackground(seed) {
     if (bgKey === skyName && seed == null) return; bgKey = skyName;
-    W3.build(skyName, seed == null ? 7 : seed);
+    W3.build(skyName, seed == null ? 7 : seed, sceneOpts);
   }
 
   // ---------- ambient scene ----------
@@ -438,7 +438,7 @@
   // ---------- update ----------
   function startHunt(hunt, daily, seed) {
     G.hunt = hunt; G.daily = daily; G.seed = seed >>> 0; G.rng = mulberry(G.seed);
-    skyName = hunt.sky; bgKey = ''; buildScene(G.seed ^ 0x9e37); W3.setView(0, -0.04);
+    skyName = hunt.sky; sceneOpts = hunt.scene || null; bgKey = ''; buildScene(G.seed ^ 0x9e37); W3.setView(0, -0.04);
     Object.assign(G, { state: 'play', t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], score: 0, bag: [], shells: TUNE.shells, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, limitTimer: 0, bust: null, bustT: 0 });
     // flock schedule (deterministic for the daily hunt)
     const r = G.rng; G.schedule = [];

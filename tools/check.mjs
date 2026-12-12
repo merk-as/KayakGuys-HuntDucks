@@ -85,6 +85,19 @@ for (const h of HUNTS) {
   else if (ids.has(h.id)) err(`${where}: the id is used by another hunt`); else ids.add(h.id);
   for (const k of ['name', 'sub', 'tip']) if (typeof h[k] !== 'string' || !h[k].trim()) err(`${where} needs "${k}" (text)`);
   if (!['dawn', 'clear', 'overcast'].includes(h.sky)) err(`${where}: sky must be dawn, clear or overcast`);
+  if (h.scene != null) { // optional: the hunt's own marsh
+    const sc = h.scene, PLANTS = ['smartweed', 'sedge', 'millet', 'bulrush', 'cattail'];
+    if (typeof sc !== 'object') err(`${where}: scene must be an object`);
+    else {
+      if (sc.water != null && !['pond', 'marsh', 'big'].includes(sc.water)) err(`${where}: scene.water must be pond, marsh or big`);
+      if (sc.season != null && !(sc.season >= 0 && sc.season <= 1)) err(`${where}: scene.season must be between 0 (green) and 1 (brown)`);
+      if (sc.hide != null && !(sc.hide >= 0.3 && sc.hide <= 2)) err(`${where}: scene.hide must be between 0.3 and 2`);
+      for (const [k, v] of Object.entries(sc.plants || {})) {
+        if (!PLANTS.includes(k)) err(`${where}: scene.plants has unknown plant "${k}" (known: ${PLANTS.join(', ')})`);
+        else if (!(v >= 0 && v <= 1)) err(`${where}: scene.plants.${k} must be between 0 and 1`);
+      }
+    }
+  }
   if (!h.mix || typeof h.mix !== 'object' || !Object.keys(h.mix).length) err(`${where} needs a "mix" of species`);
   else for (const [id, w] of Object.entries(h.mix)) {
     if (!SP[id]) err(`${where}: mix has unknown species "${id}" (known: ${Object.keys(SP).join(', ')})`);

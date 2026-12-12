@@ -7,6 +7,7 @@
   name: 'Big Water',
   sub: 'Gray skies, divers on the move, a few mallards hanging on.',
   sky: 'overcast', // dawn, clear or overcast
+  scene: { water: 'big', season: 0.85, hide: 0.8, plants: { bulrush: 1, cattail: 0.7, sedge: 0.7, smartweed: 0.45, millet: 0 } }, // late season on open water
   mix: { canvasback: 15, redhead: 22, lesser_scaup: 22, mallard: 23, gadwall: 10, american_wigeon: 8 },
   rules: { bag: 6, limits: { canvasback: { max: 1 }, redhead: { max: 2 }, lesser_scaup: { max: 1 }, mallard: { max: 4, hen: 1 } } },
   text: ['Bag limit: 6 ducks total', 'Canvasback: 1', 'Redheads: 2', 'Scaup: 1', 'Mallards: 4, only 1 hen'],

@@ -274,6 +274,25 @@ function bulrushCard(seed, p) {
     }
   });
 }
+// wild millet: arching blades and heavy, drooping purple-brown seed heads
+function milletCard(seed, p) {
+  const R = rng(seed);
+  return alphaTex(512, (g, S) => {
+    for (let i = 0; i < 60; i++) {
+      const x0 = S * (0.5 + (R() - 0.5) * 0.5), h = S * (0.35 + R() * 0.45), lean = (R() - 0.5) * S * 0.5;
+      blade(g, x0, S, x0 + lean, S - h, lean * 0.5 - (R() - 0.5) * 30, 5 + R() * 6, rgb(p.gC), bladeCol(R, p));
+    }
+    for (let i = 0; i < 9; i++) {
+      const x0 = S * (0.5 + (R() - 0.5) * 0.4), top = S * (0.08 + R() * 0.25), dir = R() < 0.5 ? -1 : 1, tx = x0 + dir * (20 + R() * 40);
+      g.strokeStyle = rgb(mixc(p.gB, p.gA, 0.4), 0.85); g.lineWidth = 3; g.beginPath(); g.moveTo(x0, S); g.quadraticCurveTo(x0, top, tx, top + 10); g.stroke();
+      for (let k = 0; k < 14; k++) { // the head droops over from the top of the stalk
+        const t = k / 13, hx = tx + dir * t * 26, hy = top + 10 + t * t * 70;
+        g.fillStyle = rgb([[96, 66, 58], [118, 88, 62], [80, 58, 50]][(R() * 3) | 0], 0.85 + R() * 0.3);
+        g.beginPath(); g.ellipse(hx + (R() - 0.5) * 8, hy, 5 + R() * 3, 8 + R() * 4, dir * 0.4, 0, 7); g.fill();
+      }
+    }
+  });
+}
 // a clump: n crossed planes, some tipped off vertical so it still reads when you look down on it
 function clumpGeo(n = 3, flare = 0.25) {
   const parts = [];
@@ -364,8 +383,11 @@ W3.init = function (bgCanvas, fgCanvas, opts = {}) {
 };
 
 // build (or rebuild) everything for a sky. seed varies the shoreline, islands and cover.
-W3.build = function (name, seed = 7) {
+// scene (optional, from the hunt file): { water: 'pond' | 'marsh' | 'big', season: 0..1, plants: { smartweed, sedge, millet, bulrush, cattail }, hide: 1 }
+W3.build = function (name, seed = 7, sceneCfg = null) {
   skyName = PAL[name] ? name : 'dawn'; P = PAL[skyName];
+  const SC = Object.assign({ water: 'marsh' }, sceneCfg || {});
+  SC.k = { pond: 0.6, marsh: 1, big: 1.8 }[SC.water] || 1; // how far away the bank is
   for (const k in groups) { disposeGroup(groups[k]); }
   groups = { bg: new THREE.Group(), fg: new THREE.Group() };
   scene.clear(); fgScene.clear();
@@ -447,7 +469,7 @@ W3.build = function (name, seed = 7) {
     const a = Math.abs(az);
     const ahead = 150 + 40 * Math.sin(az * 3 + 0.7) + 20 * Math.sin(az * 7);
     const side = 60 + 20 * Math.sin(az * 5 + 2);
-    return a < 1.2 ? lerp(ahead, side, Math.pow(a / 1.2, 2)) : lerp(side, 14, clamp((a - 1.2) / 1.2, 0, 1));
+    return (a < 1.2 ? lerp(ahead, side, Math.pow(a / 1.2, 2)) : lerp(side, 14, clamp((a - 1.2) / 1.2, 0, 1))) * (a < 1.9 ? SC.k : lerp(SC.k, 1, clamp((a - 1.9) / 0.5, 0, 1)));
   };
   W3.shore = shore;
 
@@ -554,57 +576,78 @@ W3.build = function (name, seed = 7) {
   groups.bg.add(waterMesh);
 
   // ---- the marsh plants ----
-  const T = { grass: grassCard(61, P), grass2: grassCard(62, P), reed: reedCard(63, P), weed: smartweedCard(64, P), weed2: smartweedCard(66, P), rush: bulrushCard(65, P) };
-  const bankReed = [], bankGrass = [], hideReed = [];
+  // Each hunt can set its own mix (scene.plants) and season (scene.season: 0 green .. 1 brown).
+  const p = Object.assign({}, P, SC.season == null ? {} : { mixG: SC.season });
+  const pDry = Object.assign({}, P, { mixG: 0.85 }); // the cut grass on the kayak is cured and tan
+  const T = {
+    sedge: [grassCard(61, p), grassCard(62, p)], cattail: [reedCard(63, p)], smartweed: [smartweedCard(64, p), smartweedCard(66, p)],
+    bulrush: [bulrushCard(65, p)], millet: [milletCard(67, p)],
+  };
+  const KIND = { // card width and how tall the plant stands relative to the spot height
+    smartweed: { w: 1.2, h: 1.0 }, sedge: { w: 1.0, h: 1.15 }, millet: { w: 1.1, h: 1.05 }, bulrush: { w: 0.6, h: 1.6, planes: 2 }, cattail: { w: 0.9, h: 1.7 },
+  };
+  const W = Object.assign({ smartweed: 1, sedge: 0.6, millet: 0.2, bulrush: 0.3, cattail: 0.5 }, SC.plants || {});
+  const pick = (names) => { // weighted choice among the plant kinds this hunt uses
+    let tot = 0; for (const n of names) tot += W[n] || 0;
+    if (tot <= 0) return names[0];
+    let x = R() * tot; for (const n of names) { x -= W[n] || 0; if (x <= 0) return n; } return names[names.length - 1];
+  };
+  const beds = { fg: {}, bg: {} };
+  const put = (layer, kind, x, z, h) => { (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h]); };
+
   const nBank = low ? 2200 : 5000;
   for (let i = 0; i < nBank; i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = shore(az) + (R() - 0.45) * 16;
     const tall = 0.75 + 0.35 * Math.sin(az * 11 + 1.3) * Math.sin(az * 4.7) + 0.15 * Math.sin(az * 37); // stands of taller cover along the bank
     if (r < 22) continue; // the near marsh is the hide's job (it is drawn in front of the birds)
-    if (R() < 0.55) bankReed.push([Math.sin(az) * r, -Math.cos(az) * r, lerp(2.2, 3.8, R()) * tall]);
-    else { const r2 = r - 2 - R() * 6; bankGrass.push([Math.sin(az) * r2, -Math.cos(az) * r2, lerp(1.3, 2.3, R()) * tall]); }
+    if (R() < 0.55) put('bg', 'cattail', Math.sin(az) * r, -Math.cos(az) * r, lerp(1.3, 2.2, R()) * tall);
+    else { const r2 = r - 2 - R() * 6; put('bg', pick(['sedge', 'millet', 'smartweed']), Math.sin(az) * r2, -Math.cos(az) * r2, lerp(1.2, 2.0, R()) * tall); }
   }
   // points of marsh well off to the sides (kept out of the shooting lane so they never hide birds)
-  for (const [gx, gz, gr] of [[-70, 120, 12], [85, 140, 15], [-115, 40, 10], [120, 60, 11]]) {
+  for (const [gx0, gz0, gr] of [[-70, 120, 12], [85, 140, 15], [-115, 40, 10], [120, 60, 11]]) {
+    const gx = gx0 * SC.k, gz = gz0 * SC.k;
     for (let i = 0; i < (low ? 120 : 260); i++) {
-      const a = R() * 6.28, rr = Math.sqrt(R()) * gr, sp = [gx + Math.cos(a) * rr, -(gz + Math.sin(a) * rr * 0.6)];
-      (rr < gr * 0.65 ? bankReed : bankGrass).push([sp[0], sp[1], rr < gr * 0.65 ? lerp(1.6, 2.6, R()) : lerp(0.9, 1.5, R())]);
+      const a = R() * 6.28, rr = Math.sqrt(R()) * gr, x = gx + Math.cos(a) * rr, z = -(gz + Math.sin(a) * rr * 0.6);
+      if (rr < gr * 0.65) put('bg', pick(['cattail', 'bulrush']), x, z, lerp(1.1, 1.6, R()));
+      else put('bg', pick(['sedge', 'smartweed', 'millet']), x, z, lerp(0.9, 1.4, R()));
     }
   }
-  // the hide: cattails behind you, thick smartweed all round the kayak with a lane open in front
+  // the hide: cattails behind you, a thick mixed bed all round the kayak with a lane open in front
   const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
   for (let i = 0; i < (low ? 260 : 520); i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
     const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
     if (gz > 0) continue;
-    (r < 9 ? hideReed : bankReed).push([gx, -gz, lerp(1.5, 2.6, R())]);
+    put(r < 9 ? 'fg' : 'bg', 'cattail', gx, -gz, lerp(0.9, 1.5, R()));
   }
-  const weedNear = [], weedNear2 = [], weedFar = [], rushes = [];
-  for (let i = 0; i < (low ? 1000 : 2100); i++) { // the smartweed bed you are tucked into
+  const nHide = Math.round((low ? 1000 : 2100) * (SC.hide || 1));
+  for (let i = 0; i < nHide; i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(0.55, 15, Math.pow(R(), 1.35));
     const gx = Math.sin(az) * r * 1.15, gz = Math.cos(az) * r;
     const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.42 * Math.sqrt(1 - u * u) + 0.45) continue; // keep clear of the kayak
     if (r < 1.4 && gz > -0.3) continue; // nothing right in your face
-    let h = lerp(0.7, 1.35, R()) * (r < 2 ? 0.85 : 1);
-    if (lane(gx, gz, 0.7)) { if (gz > 6 || gz < 1.4) continue; h = lerp(0.25, 0.5, R()); } // only low weed off the bow, below the decoys
-    const spot = [gx, -gz, h];
-    if (r >= 8) (R() < 0.75 ? weedFar : bankGrass).push(spot);
-    else (R() < 0.5 ? weedNear : weedNear2).push(spot);
+    let h = lerp(0.7, 1.3, R()) * (r < 3 ? 0.65 : 1), kind; // shorter right beside you so it frames the view
+    if (lane(gx, gz, 0.7)) { // shorter cover off the bow: it still stays below the decoys
+      if (gz > 6.5 || gz < 1.4) continue;
+      if (gz < 4.2 && Math.abs(gx) < 0.75) continue; // keep the bow of the kayak in sight
+      h = lerp(0.32, 0.6, R()) * (0.75 + gz * 0.05); kind = pick(['sedge', 'smartweed', 'millet']);
+    } else kind = pick(['smartweed', 'sedge', 'millet', 'bulrush']);
+    put(r < 8 ? 'fg' : 'bg', kind, gx, -gz, h);
   }
-  // smartweed beds and bulrush clumps out on the water, off to the sides of the spread
-  for (const [bx, bz, br] of [[-38, 28, 9], [44, 36, 11], [-60, 70, 14], [58, 95, 12], [-24, 120, 10], [92, 40, 10], [-95, 45, 12]]) {
-    for (let i = 0; i < (low ? 70 : 150); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; weedFar.push([bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.7, 1.3, R())]); }
-    for (let i = 0; i < (low ? 14 : 30); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; rushes.push([bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.6, 2.4, R())]); }
+  // beds of cover out on the water, off to the sides of the spread
+  for (const [bx0, bz0, br] of [[-38, 28, 9], [44, 36, 11], [-60, 70, 14], [58, 95, 12], [-24, 120, 10], [92, 40, 10], [-95, 45, 12]]) {
+    const bx = bx0 * Math.min(SC.k, 1.4), bz = bz0 * Math.min(SC.k, 1.4);
+    for (let i = 0; i < (low ? 70 : 150); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; put('bg', pick(['smartweed', 'sedge', 'millet']), bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.7, 1.3, R())); }
+    for (let i = 0; i < (low ? 14 : 30); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; put('bg', pick(['bulrush', 'cattail']), bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.1, 1.5, R())); }
   }
-  groups.bg.add(
-    cardField(T.reed, bankReed, R, { width: 0.9, light: 0.8 }), cardField(T.grass2, bankGrass, R, { light: 0.8 }),
-    cardField(T.weed2, weedFar, R, { width: 1.2, light: 0.8 }), cardField(T.rush, rushes, R, { width: 0.6, planes: 2, light: 0.8 }),
-  );
-  groups.fg.add(
-    cardField(T.weed, weedNear, R, { width: 1.2, planes: 4, flare: 0.35, light: 0.82 }), cardField(T.weed2, weedNear2, R, { width: 1.2, planes: 4, flare: 0.35, light: 0.82 }),
-    cardField(T.reed, hideReed, R, { width: 0.9, planes: 3, light: 0.82 }),
-  );
-
+  for (const layer of ['bg', 'fg']) for (const kind in beds[layer]) {
+    const spots = beds[layer][kind], texs = T[kind], k = KIND[kind];
+    const near = layer === 'fg', light = near ? 0.82 : 0.8;
+    texs.forEach((tex, ti) => { // split the spots between the painted variants
+      const part = spots.filter((_, j) => j % texs.length === ti);
+      if (part.length) groups[layer].add(cardField(tex, part, R, { width: k.w, planes: k.planes || (near ? 4 : 3), flare: near ? 0.35 : 0.25, light }));
+    });
+  }
 
   // the kayak: you sit in the cockpit, the bow points out at the decoys
   {
@@ -621,22 +664,31 @@ W3.build = function (name, seed = 7) {
     const kayak = new THREE.Group(); kayak.add(hull, deck);
     // you sit near the stern; most of the boat is out in front of you
     kayak.position.set(0, 0.2, -1.35);
-    // grass blind: raffia bundles drooping over both gunwales
-    const R2 = rng(99), spots = [];
-    const grass = new THREE.InstancedMesh(bladeGeo(), swayMat({ color: '#ffffff', emissive: c3(P.gC).multiplyScalar(0.4) }), 260);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
-    const gcol = [[176, 156, 104], [150, 136, 88], [122, 116, 72], [196, 178, 128], [104, 100, 62]].map(c3);
-    for (let i = 0; i < 260; i++) {
-      const side = i % 2 ? 1 : -1, u = R2() * 2 - 1; // along the hull
-      const half = 0.42 * Math.sqrt(Math.max(0, 1 - u * u));
-      v.set(side * (half - 0.02), 0.06, u * 2.0);
-      q.setFromEuler(new THREE.Euler((R2() - 0.5) * 0.6, R2() * 6.28, side * (0.6 + R2() * 0.9)));
-      s.set(0.35 + R2() * 0.35, 0.12 + R2() * 0.22, 1);
-      m4.compose(v, q, s); grass.setMatrixAt(i, m4); grass.setColorAt(i, gcol[(R2() * 5) | 0].clone().multiplyScalar(0.7));
-      spots.push(0);
+    // blind brush: clumps of cut marsh grass tucked along both gunwales and over the bow
+    {
+      const R2 = rng(99), n = low ? 90 : 170, kTex = [grassCard(71, pDry), grassCard(72, pDry), milletCard(73, pDry)];
+      const spots = kTex.map(() => []);
+      for (let i = 0; i < n; i++) {
+        const onDeck = i % 7 === 0, side = i % 2 ? 1 : -1, u = onDeck ? -0.95 + R2() * 0.45 : R2() * 1.9 - 1; // along the hull, bow = -1
+        const half = 0.42 * Math.sqrt(Math.max(0, 1 - u * u));
+        const nearEye = u > 0.35; // beside the cockpit: keep it low so it frames the view instead of blocking it
+        const x = onDeck ? (R2() - 0.5) * 0.25 : side * (half + 0.04), y = onDeck ? 0.07 : 0.04;
+        const tilt = onDeck ? (R2() - 0.5) * 1.4 : -side * (0.6 + R2() * 0.6);
+        const h = (onDeck ? 0.2 + R2() * 0.15 : 0.28 + R2() * 0.24) * (nearEye ? 0.7 : 1);
+        spots[(R2() * kTex.length) | 0].push([x, y, u * 2.0, h, tilt, R2() * 6.28]);
+      }
+      kTex.forEach((tex, ti) => {
+        const list = spots[ti]; if (!list.length) return;
+        const mesh = new THREE.InstancedMesh(clumpGeo(3, 0.3), swayMat({ map: tex, alphaTest: 0.45, alphaToCoverage: true, color: new THREE.Color(0.85, 0.85, 0.85) }, true), list.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color();
+        list.forEach(([x, y, z, h, tilt, rot], i) => {
+          v.set(x, y, z); q.setFromEuler(new THREE.Euler((R2() - 0.5) * 0.3, rot, tilt, 'ZYX'));
+          s.set(h * 1.1, h, h * 1.1); m4.compose(v, q, s); mesh.setMatrixAt(i, m4);
+          const k = 0.85 + R2() * 0.3; mesh.setColorAt(i, c.setRGB(k, k, k));
+        });
+        mesh.frustumCulled = false; kayak.add(mesh);
+      });
     }
-    grass.frustumCulled = false;
-    kayak.add(grass);
     groups.fg.add(kayak);
     W3.kayak = kayak;
   }
