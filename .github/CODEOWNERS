@@ -1,0 +1,6 @@
+# Every change needs a review from the owner. Core, libraries and setup are the risky parts.
+*               @merk-as
+/js/core/       @merk-as
+/js/vendor/     @merk-as
+/tools/         @merk-as
+/.github/       @merk-as

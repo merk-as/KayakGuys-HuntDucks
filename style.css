@@ -15,10 +15,10 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: #0e1511; overflow: hidden; }
 body { font-family: 'KGBody', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--cream); overscroll-behavior: none; }
-#app { position: relative; width: 100%; max-width: 520px; height: 100dvh; height: 100vh; margin: 0 auto; overflow: hidden; background: #24343d; touch-action: none; user-select: none; -webkit-user-select: none; }
+#app { position: relative; width: 100%; height: 100dvh; height: 100vh; margin: 0 auto; overflow: hidden; background: #24343d; touch-action: none; user-select: none; -webkit-user-select: none; }
 @supports (height: 100dvh) { #app { height: 100dvh; } }
-canvas#scene, canvas#birds, canvas#fg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-canvas#birds, canvas#fg { pointer-events: none; }
+canvas#scene, canvas#under, canvas#birds, canvas#fg3, canvas#fg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+canvas#under, canvas#birds, canvas#fg3, canvas#fg { pointer-events: none; }
 #nogl { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; background: rgba(10,16,12,0.9); z-index: 50; font-size: 15px; line-height: 1.5; }
 .head { font-family: 'KGHead', Impact, 'Arial Narrow Bold', sans-serif; letter-spacing: 0.02em; text-transform: uppercase; }
 
@@ -122,3 +122,15 @@ ul.rules { margin: 6px 0 2px; padding-left: 18px; } ul.rules li { margin: 4px 0;
 .tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--kg-sage-l); color: var(--kg-forest); margin-left: 6px; vertical-align: middle; font-weight: 700; }
 .tag.closed { background: #f6dcd8; color: #a3261b; }
 .mute { position: absolute; right: 12px; top: calc(var(--safe-t) + 12px); bottom: auto; width: auto; padding: 7px 12px; font-size: 12px; z-index: 5; background: rgba(15,23,28,0.55) !important; color: #f6f5ef !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35) !important; }
+
+/* 3D version: full screen in any orientation. Menus stay a readable width on wide screens. */
+.ov > * { width: 100%; max-width: 620px; margin-left: auto; margin-right: auto; }
+#ovTitle .sheet { max-width: 560px; }
+#callit { max-width: 440px; }
+input[type=range] { width: 140px; accent-color: var(--kg-olive); }
+.stat .x { margin: 0; min-width: 92px; }
+@media (orientation: landscape) and (max-height: 500px) {
+  #ovTitle .logo { width: 30%; max-width: 150px; }
+  #ovTitle h1.head { font-size: 30px; }
+  #toasts { top: calc(var(--safe-t) + 78px); }
+}

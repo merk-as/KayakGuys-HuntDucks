@@ -27,8 +27,8 @@
     }
     function startWorkers() {
       if (!canWork()) return;
-      // workers load the same engine file the page uses (js/d3engine.js)
-      const engineUrl = new URL('js/d3engine.js', document.baseURI).href;
+      // workers load the same engine file the page uses (js/core/d3engine.js)
+      const engineUrl = new URL('js/core/d3engine.js', document.baseURI).href;
       const glue = 'self.window = self;\nimportScripts(' + JSON.stringify(engineUrl) + ');\n' + `
 ;self.onmessage = function (e) {
   var m = e.data;

@@ -1,9 +1,13 @@
-/* Kayak Guys - Duck Hunting ID. Mobile-first, single page, no dependencies. */
+/* Kayak Guys - Duck Hunting ID. Mobile-first, single page.
+ * The marsh is a real 3D world (js/world3d.js, three.js); the ducks are drawn by the D3 engine. */
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const app = $('#app'), cv = $('#scene'), sctx = cv.getContext('2d'), fgc = $('#fg'), fctx = fgc.getContext('2d');
-  let ctx = sctx; // drawing goes to the scene (back) or foreground canvas; the 3D birds sit between them
+  const app = $('#app'), cv = $('#scene'), uc = $('#under'), sctx = uc.getContext('2d'), fgc = $('#fg'), fctx = fgc.getContext('2d');
+  let ctx = sctx; // 2D drawing goes to the water layer (under the birds) or the effects layer (over everything)
+  const W3 = window.World3D; // the 3D marsh: #scene behind the birds, #fg3 (kayak + close cover) in front of them
+  let savedOpt = {}; try { savedOpt = JSON.parse(localStorage.getItem('kg_duck_opt')) || {}; } catch (e) { /* none saved */ }
+  try { W3.init(cv, $('#fg3'), { quality: savedOpt.quality || 'high' }); } catch (e) { console.error(e); }
   const SPECIES = window.SPECIES || [];
   const SP = {}; SPECIES.forEach(s => SP[s.id] = s);
   const B3 = window.Birds3D, D3 = window.D3, THUMBS = window.THUMBS || {};
@@ -23,75 +27,46 @@
     get(k, d) { try { const v = localStorage.getItem('kg_duck_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('kg_duck_' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
   };
+  // player options (Options screen), saved on this device
+  const OPT = Object.assign({ look: 1, invert: false, birds: 'large', quality: 'high' }, store.get('opt', {}));
+  const BIRD_SIZES = { large: 4.5, normal: 3.2, real: 1.8 };
   const parseLook = x => { const [id, sex] = String(x).split(':'); return { id: id.replace(/[_ ](drake|hen)$/, ''), sex: sex || (/hen$/.test(x) ? 'hen' : /drake$/.test(x) ? 'drake' : null) }; };
   const label = (sp, sex, eclipse) => eclipse && sex === 'drake' ? `${sp.name} (eclipse drake)` : `${sex === 'hen' ? 'Hen' : 'Drake'} ${sp.name}`;
   const shortName = n => n.replace('American ', 'Am. ').replace('Northern ', '');
 
   // ---------- hunts ----------
-  const HUNTS = [
-    { id: 'teal', name: 'September Teal', sub: 'Early teal season. Drakes are still in drab eclipse feathers.', sky: 'clear', eclipse: true,
-      mix: { blue_winged_teal: 38, green_winged_teal: 22, wood_duck: 13, northern_shoveler: 15, mallard: 8, american_wigeon: 4 },
-      rules: { bag: 6, only: ['blue_winged_teal', 'green_winged_teal'] },
-      text: ['Teal only: blue-winged and green-winged', 'Bag limit: 6 teal', 'Wood ducks, shovelers, mallards and everything else: closed'],
-      tip: 'Shovelers flash the same powder-blue forewing as blue-winged teal. Look for the huge spoon bill and the bigger, slower bird. Wood ducks have long square tails and big heads.' },
-    { id: 'opener', name: 'Opening Morning', sub: 'Puddle ducks working a Kansas marsh at sunrise.', sky: 'dawn',
-      mix: { mallard: 30, gadwall: 15, american_wigeon: 11, green_winged_teal: 13, northern_pintail: 11, northern_shoveler: 10, wood_duck: 5, blue_winged_teal: 5 },
-      rules: { bag: 6, limits: { mallard: { max: 4, hen: 2 }, northern_pintail: { max: 1 }, wood_duck: { max: 2 } } },
-      text: ['Bag limit: 6 ducks total', 'Mallards: 4, no more than 2 hens', 'Pintail: 1', 'Wood ducks: 2', 'Everything else counts toward your 6'],
-      tip: 'Hen mallards and gadwall look alike. Watch the wing: blue speculum with white borders is a mallard, a white square on the trailing edge is a gadwall.' },
-    { id: 'late', name: 'Big Water', sub: 'Gray skies, divers on the move, a few mallards hanging on.', sky: 'overcast',
-      mix: { canvasback: 15, redhead: 22, lesser_scaup: 22, mallard: 23, gadwall: 10, american_wigeon: 8 },
-      rules: { bag: 6, limits: { canvasback: { max: 1 }, redhead: { max: 2 }, lesser_scaup: { max: 1 }, mallard: { max: 4, hen: 1 } } },
-      text: ['Bag limit: 6 ducks total', 'Canvasback: 1', 'Redheads: 2', 'Scaup: 1', 'Mallards: 4, only 1 hen'],
-      tip: 'Canvasback: long sloping forehead and a bright white back. Redhead: round head, gray back. Both have black chests. Scaup show a white stripe along the trailing edge of the wing.' }
-  ].map(h => { h.mix = Object.fromEntries(Object.entries(h.mix).filter(([k]) => SP[k])); return h; });
+  // hunts live in js/hunts/ (one file each, loaded by index.html in menu order)
+  const HUNTS = (window.KG_HUNTS || []).map(h => { h.mix = Object.fromEntries(Object.entries(h.mix).filter(([k]) => SP[k])); return h; });
 
   // ---------- canvas / projection ----------
-  let W = 390, H = 844, DPR = 1, HZ, FX, FY, FS, EYE = 2.4, bg = null, bgKey = '';
+  // EYE: your eye height sitting in a kayak, in yards. BIRD_K: birds are drawn bigger than life so you can
+  // read field marks on a phone (1 = true size). Decoys and birds on the water get a smaller boost.
+  let W = 390, H = 844, DPR = 1, EYE = W3.eye, bgKey = '';
+  let BIRD_K = BIRD_SIZES[OPT.birds] || 4.5; const WATER_K = 0.8;
   function resize() {
     const r = app.getBoundingClientRect();
     W = r.width; H = r.height; DPR = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-    fgc.width = cv.width; fgc.height = cv.height;
-    if (FL) { FL.canvas.width = cv.width; FL.canvas.height = cv.height; }
-    HZ = H * 0.6; FX = W * 0.95; FY = H * 0.95; FS = Math.min(W, H * 0.62) * 9.0;
-    bgKey = '';
+    const pw = Math.round(W * DPR), ph = Math.round(H * DPR);
+    for (const c of [uc, fgc]) { c.width = pw; c.height = ph; }
+    if (FL) { FL.canvas.width = pw; FL.canvas.height = ph; }
+    W3.resize(W, H, DPR);
   }
-  function project(X, Y, Z) {
-    const z = Math.max(1.5, Z);
-    return { sx: W / 2 + X * FX / z, sy: HZ - (Y - EYE) * FY / z, range: Math.hypot(X, Y, Z) };
-  }
-  const lenPx = (sp, range) => (sp.sizeIn / 36) * FS / Math.max(4, range);
+  // game (X right, Y up, Z ahead; yards) -> screen px through the 3D camera; vis is false behind you
+  const project = (X, Y, Z) => W3.project(X, Y, Z);
+  const lenPx = (sp, range) => (sp.sizeIn / 36) * W3.focal() * BIRD_K / Math.max(4, range);
 
   // ---------- background ----------
-  const SKIES = {
-    dawn: { top: '#33507a', mid: '#b98370', hz: '#f3c58e', sun: [0.72, '#ffe2a8'], tree: ['#3c4a50', '#1c2626'], water: ['#e0b48a', '#45566a', '#26333d'] },
-    clear: { top: '#3f78b4', mid: '#8fb6d6', hz: '#e4eef0', sun: [0.2, '#fffbe8'], tree: ['#58705f', '#2b3f31'], water: ['#b9d2dc', '#4f6f80', '#2b4250'] },
-    overcast: { top: '#5d6870', mid: '#8d979c', hz: '#c3c8c6', sun: null, tree: ['#6a7672', '#3a4541'], water: ['#aab2b2', '#5d6a6c', '#3a4547'] }
-  };
+  // the marsh for each hunt's sky is built in 3D (World3D.build); this only rebuilds it when the sky changes
   let skyName = 'dawn';
-  let SC = null; // the painted scene for the current sky (Scene.build)
-  function buildBackground() {
-    const key = `${skyName}${W}x${H}x${DPR}`;
-    if (bgKey === key) return; bgKey = key;
-    const t0 = performance.now();
-    SC = Scene.build(skyName, W, H, DPR, HZ, FX, FY, EYE); bg = SC.bg;
-    if (window.KG_DEBUG) console.log('scene ' + skyName + ' ' + Math.round(performance.now() - t0) + 'ms');
-    // backdrop colour per row (linear light), used as the haze colour for distant birds
-    try { const g = bg.getContext('2d'), col = g.getImageData(Math.round(bg.width * 0.3), 0, 1, bg.height).data; skyCol = []; for (let y = 0; y < bg.height; y++) skyCol.push(B3.lin([col[y * 4], col[y * 4 + 1], col[y * 4 + 2]])); } catch (e) { skyCol = null; }
-    // water colour per row (display 0..1), averaged across a few columns, used to tint decoy reflections
-    try {
-      const g = bg.getContext('2d'), xs = [0.15, 0.35, 0.65, 0.85].map(f => Math.round(bg.width * f)), cols = xs.map(x => g.getImageData(x, 0, 1, bg.height).data);
-      waterCol = []; for (let y = 0; y < bg.height; y++) { const c = [0, 0, 0]; for (const d of cols) for (let i = 0; i < 3; i++) c[i] += d[y * 4 + i] / 255 / cols.length; waterCol.push(c); }
-    } catch (e) { waterCol = null; }
+  function buildBackground(seed) {
+    if (bgKey === skyName && seed == null) return; bgKey = skyName;
+    W3.build(skyName, seed == null ? 7 : seed);
   }
-  let skyCol = null, waterCol = null;
 
   // ---------- ambient scene ----------
   // decoy spreads: mallards on the puddle-duck hunts, a diver spread on big water
   function decoySet(hunt) {
-    if (hunt && hunt.id === 'late') return { drake: ['decoy_scaup_drake', 'decoy_canvasback_drake', 'decoy_redhead_drake', 'decoy_scaup_drake'], hen: ['decoy_scaup_hen', 'decoy_redhead_hen'] };
-    return { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] };
+    return (hunt && hunt.decoys) || { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] };
   }
   // every model a hunt needs: its birds (eclipse drakes use the hen look) and its decoys
   function huntKeys(hunt) {
@@ -104,12 +79,13 @@
   function buildScene(seed) {
     const r = mulberry(seed);
     decoys = [];
-    buildBackground(); // the scene for this hunt's sky first: decoys stay off the grass point
+    buildBackground(seed); // the 3D marsh for this hunt's sky
+    wind0(r); W3.setView(0, -0.04); // place the spread from the straight-ahead view
     // a hunter's spread: two loose pods either side of an open landing hole, a few stragglers trailing out.
     // Placed in screen space so decoys sit apart the way they do on the water instead of piling up.
     const hole = { X: (r() - 0.5) * 2, Z: lerp(18, 22, r()) };
-    const wind = r() < 0.5 ? -1 : 1; // decoys swing on their anchors and all face into the wind
-    const dk = (X, Z) => { const p = project(X, 0, Z); return { sx: p.sx, sy: p.sy, L: lenPx({ sizeIn: 23 }, Math.hypot(X, Z)) * DECOY_K }; };
+    const wind = WIND.side; // decoys swing on their anchors and all face into the wind
+    const dk = (X, Z) => { const p = project(X, 0, Z); return { sx: p.sx, sy: p.sy, L: lenPx({ sizeIn: 23 }, Math.hypot(X, Z)) * DECOY_K * WATER_K }; };
     const placed = [];
     for (let tries = 0; placed.length < 9 && tries < 2500; tries++) {
       const Z = lerp(15, 34, Math.pow(r(), 0.8));
@@ -118,7 +94,6 @@
       if (ldx * ldx + ldz * ldz < 1) continue; // keep the hole open
       const q = dk(X, Z);
       if (q.sx < W * 0.1 || q.sx > W * 0.9) continue; // mostly clear of the grass at the screen edges
-      if (SC && SC.pointHit && SC.pointHit(q.sx, q.sy, q.L * 0.55)) continue;
       if (placed.some(o => { const m = (q.L + o.L) / 2; return Math.abs(q.sx - o.sx) < m * 0.6 && Math.abs(q.sy - o.sy) < m * 0.15; })) continue;
       placed.push(Object.assign(q, { X, Z }));
     }
@@ -127,18 +102,11 @@
     decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = wind * (62 + (r() - 0.5) * 36); });
     decoys.push({ X: hole.X, Z: hole.Z, jerk: true, ph: 0 });
     decoys.sort((a, b) => b.Z - a.Z);
-    reeds = [];
-    for (let side of [-1, 1]) for (let i = 0; i < 22; i++) {
-      const e = Math.pow(r(), 1.6); // most reeds hug the screen edge
-      reeds.push({ side, x: side < 0 ? e * 0.2 : 1 - e * 0.2, h: 0.1 + r() * 0.17 * (1 - e * 0.5), w: 1.5 + r() * 1.5, ph: r() * 6.28, head: r() < 0.45, lean: (r() - 0.5) * 0.12 });
-    }
-    clouds = [];
-    if (skyName !== 'overcast') for (let i = 0; i < 5; i++) clouds.push({ x: r() * 1.2, y: 0.08 + r() * 0.35, s: 0.6 + r() * 0.9, v: 0.004 + r() * 0.006 });
   }
+  // wind for the hunt: one side or the other, light to moderate. Reeds, ripples and decoys follow it.
+  const WIND = { side: 1 };
+  function wind0(r) { WIND.side = r() < 0.5 ? -1 : 1; W3.setWind(WIND.side, 0.35, 0.45 + r() * 0.5); return WIND.side; }
 
-  function drawClouds(t) { if (SC) Scene.drawClouds(ctx, SC, t, W, HZ, DPR); }
-
-  function drawWater(t) { if (SC) Scene.drawWaterLife(ctx, SC, t, W, H, HZ, FY, EYE); }
 
   const DECOY_K = 0.8; // decoys a touch under life size so the spread doesn't swamp a phone screen
   function drawDecoy(d, t) {
@@ -151,7 +119,7 @@
       return;
     }
     // the decoy itself is a 3D model (draw3D); here only its dark reflection, a ring on the water and the anchor line
-    const L = lenPx(SP.mallard || { sizeIn: 23 }, Math.hypot(d.X, d.Z)) * DECOY_K;
+    const L = lenPx(SP.mallard || { sizeIn: 23 }, Math.hypot(d.X, d.Z)) * DECOY_K * WATER_K;
     ctx.fillStyle = 'rgba(10,16,20,0.16)'; ctx.beginPath(); ctx.ellipse(p.sx, p.sy + bob * 0.3 + L * 0.04, L * 0.46, L * 0.06, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(p.sx, p.sy + L * 0.04, L * 0.56, L * 0.075, 0, 0, Math.PI * 2); ctx.stroke();
     // anchor cord from the keel, slanting down into the water ahead of the decoy
@@ -161,11 +129,6 @@
     ctx.strokeStyle = ag; ctx.lineWidth = Math.max(0.6, L * 0.012); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + dir * L * 0.3, ay + L * 0.2); ctx.stroke();
   }
 
-  function drawForeground(t) {
-    if (!SC) return;
-    Scene.drawReeds(ctx, SC, t, W, H, DPR);
-    Scene.drawKayak(ctx, SC, t, W, H);
-  }
 
   function catmull(p0, p1, p2, p3, u) {
     const u2 = u * u, u3 = u2 * u;
@@ -471,7 +434,7 @@
   // ---------- update ----------
   function startHunt(hunt, daily, seed) {
     G.hunt = hunt; G.daily = daily; G.seed = seed >>> 0; G.rng = mulberry(G.seed);
-    skyName = hunt.sky; bgKey = ''; buildScene(G.seed ^ 0x9e37);
+    skyName = hunt.sky; bgKey = ''; buildScene(G.seed ^ 0x9e37); W3.setView(0, -0.04);
     Object.assign(G, { state: 'play', t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], score: 0, bag: [], shells: TUNE.shells, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, limitTimer: 0, bust: null, bustT: 0 });
     // flock schedule (deterministic for the daily hunt)
     const r = G.rng; G.schedule = [];
@@ -512,7 +475,7 @@
     for (const f of G.fallers) {
       f.t += dt; f.vel[1] -= 10.5 * dt;
       f.pos = f.pos.map((v, i) => v + f.vel[i] * dt); f.rot += f.spin * dt;
-      if (f.pos[1] <= 0) { f.pos[1] = 0; f.done = true; const xm = W * 0.42 * Math.max(2, f.pos[2]) / FX; f.pos[0] = clamp(f.pos[0], -xm, xm); /* keep it on screen to retrieve */ G.floaters.push({ b: f.b, X: f.pos[0], Z: f.pos[2], flip: f.flip, t: 0, yaw: f.yaw0 + f.rot * 30 + (Math.random() - 0.5) * 60, belly: Math.random() < 0.4, tilt: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 8) }); G.fx.push({ k: 'splash', X: f.pos[0], Z: f.pos[2], t: 0 }); sfx.splash(); }
+      if (f.pos[1] <= 0) { f.pos[1] = 0; f.done = true; const xm = 0.42 * Math.max(2, f.pos[2]); f.pos[0] = clamp(f.pos[0], -xm, xm); /* keep it on screen to retrieve */ G.floaters.push({ b: f.b, X: f.pos[0], Z: f.pos[2], flip: f.flip, t: 0, yaw: f.yaw0 + f.rot * 30 + (Math.random() - 0.5) * 60, belly: Math.random() < 0.4, tilt: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 8) }); G.fx.push({ k: 'splash', X: f.pos[0], Z: f.pos[2], t: 0 }); sfx.splash(); }
     }
     G.fallers = G.fallers.filter(f => !f.done);
     for (const e of G.fx) e.t += dt;
@@ -539,15 +502,10 @@
   function huntProgress() { return G.state === 'play' || G.state === 'paused' ? clamp(1 - G.time / 90, 0, 1) : G.state === 'end' ? 1 : 0.4; }
   function render(dt) {
     buildBackground();
-    ctx = sctx;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(bg, 0, 0);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     const t = G.t, prog = huntProgress();
-    // first light: the marsh brightens as the sun comes up during the opener
-    if (skyName === 'dawn') { ctx.fillStyle = `rgba(16,20,38,${0.18 * (1 - prog)})`; ctx.fillRect(0, 0, W, H); }
-    drawClouds(t);
-    drawWater(t);
+    W3.render(t);
+    ctx = sctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, uc.width, uc.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     for (const d of decoys) drawDecoy(d, t);
 
     // splash rings on the water (droplets go on the foreground layer)
@@ -557,9 +515,10 @@
       ctx.beginPath(); ctx.ellipse(p.sx, p.sy, 6 + k * 46, 2 + k * 10, 0, 0, Math.PI * 2); ctx.stroke();
     }
     // wakes around birds left on the water
-    for (const f of G.floaters) { const p = project(f.X, 0, f.Z), L = lenPx(f.b.sp, p.range); ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(p.sx, p.sy + L * 0.03, L * 0.62, L * 0.08, 0, 0, Math.PI * 2); ctx.stroke(); }
+    for (const f of G.floaters) { const p = project(f.X, 0, f.Z), L = lenPx(f.b.sp, p.range) * WATER_K * 1.15; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(p.sx, p.sy + L * 0.03, L * 0.62, L * 0.08, 0, 0, Math.PI * 2); ctx.stroke(); }
     draw3D(t, dt || 0, prog);
-    // foreground layer: reeds, splash droplets, muzzle flash, shot rings, yardage
+    W3.renderFg(); // the kayak and the reeds right around you, in front of the birds
+    // effects layer: splash droplets, muzzle flash, shot rings, yardage
     ctx = fctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, fgc.width, fgc.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     for (const e of G.fx) if (e.k === 'splash' && e.t < 0.4) {
@@ -569,11 +528,10 @@
     // (over the decoys) the next bird to retrieve gets a pulsing ring on the water
     if (G.state === 'play' && G.retrieve.length) {
       const f = G.floaters.find(q => q.b === G.retrieve[0].b);
-      if (f) { const p = project(f.X, 0, f.Z), L = lenPx(f.b.sp, p.range), k = 0.5 + 0.5 * Math.sin(t * 5);
+      if (f) { const p = project(f.X, 0, f.Z), L = lenPx(f.b.sp, p.range) * WATER_K * 1.15, k = 0.5 + 0.5 * Math.sin(t * 5);
         ctx.strokeStyle = `rgba(255,207,74,${0.45 + 0.4 * k})`; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(p.sx, p.sy, L * (0.62 + 0.06 * k), L * (0.62 + 0.06 * k) * clamp(EYE / Math.max(4, f.Z) * 1.6, 0.12, 0.5), 0, 0, Math.PI * 2); ctx.stroke(); }
     }
-    drawForeground(t);
     for (const e of G.fx) {
       if (e.k === 'flash') { const k = 1 - e.t / 0.12; const rg = ctx.createRadialGradient(W / 2, H, 10, W / 2, H, H * 0.5); rg.addColorStop(0, `rgba(255,210,140,${0.55 * k})`); rg.addColorStop(1, 'rgba(255,210,140,0)'); ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H); }
       if (e.k === 'ring') { const k = e.t / 0.45; ctx.strokeStyle = `rgba(255,255,255,${0.75 * (1 - k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(e.x, e.y, 8 + k * 30, 0, Math.PI * 2); ctx.stroke(); }
@@ -598,11 +556,11 @@
     for (const it of items) {
       if (!FL.has(it.key) || it.Z < 1.6) continue;
       const id = spOfKey(it.key), S = D3.SPECIES[id], sp = SP[id] || SP[id.replace('decoy_', '').replace('scaup', 'lesser_scaup')] || { sizeIn: S.sizeIn || 23 };
-      const p = it.p, L = lenPx(sp, p.range) * (it.kind === 'decoy' ? DECOY_K : 1);
+      const p = it.p; if (!p.vis) continue;
+      const L = lenPx(sp, p.range) * (it.kind === 'decoy' ? DECOY_K * WATER_K : it.kind === 'float' ? WATER_K * 1.15 : 1);
       if (p.sx < -L * 1.5 || p.sx > W + L * 1.5 || p.sy < -L * 1.2 || p.sy > H + L * 0.3) continue;
       const k = L / 61 * (61.4 / (S.modelLen || 61.4)) * DPR;
-      const row = Math.max(0, Math.min((skyCol ? skyCol.length : 1) - 1, Math.round(p.sy * DPR)));
-      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k, ray: [it.X, it.Y - EYE, Math.max(0.5, it.Z)], haze: 1 - Math.exp(-p.range * hazeBase()), hazeCol: skyCol ? skyCol[row] : null };
+      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k, ray: [it.X, it.Y - EYE, Math.max(0.5, it.Z)], haze: 1 - Math.exp(-p.range * hazeBase()), hazeCol: W3.hazeAt(p.sx, p.sy) };
       if (it.kind === 'fly') {
         const b = it.b, ahead = birdWorld(it.fl, b, it.fl.t + 0.05).pos;
         const v = [(ahead[0] - it.X) / 0.05, (ahead[1] - it.Y) / 0.05, (ahead[2] - it.Z) / 0.05], hs = Math.hypot(v[0], v[2]);
@@ -628,8 +586,7 @@
         o.yaw = d.yaw + 4 * Math.sin(t * 0.4 + d.ph); o.pitch = 2 * Math.sin(t * 1.4 + d.ph); o.roll = 3 * Math.sin(t * 1.1 + d.ph * 1.3);
         o.pose = B3.restPose; o.noWings = true; o.noTail = true; o.clipY = -2.6; o.cy += Math.sin(t * 1.4 + d.ph) * 0.6 * DPR;
         // its reflection first: mirrored about the waterline, tinted to the water and broken up by ripples
-        const wrow = Math.max(0, Math.min((waterCol ? waterCol.length : 1) - 1, Math.round((p.sy + L * 0.08) * DPR)));
-        R.drawDuck(it.key, Object.assign({}, o, { refl: { a: 0.55, col: waterCol ? waterCol[wrow] : [0.3, 0.38, 0.45], wob: [0.9 * DPR, 6.283 / (5 * DPR), t * 2.6 + d.ph] } }));
+        R.drawDuck(it.key, Object.assign({}, o, { refl: { a: 0.55, col: W3.waterAt(p.sx, p.sy + L * 0.08), wob: [0.9 * DPR, 6.283 / (5 * DPR), t * 2.6 + d.ph] } }));
       }
       R.drawDuck(it.key, o);
     }
@@ -835,12 +792,41 @@
   }
 
   // ---------- input ----------
+  // drag anywhere to look around; a quick tap (or click) shoots at that spot
+  const look = { id: null, x: 0, y: 0, x0: 0, y0: 0, t0: 0, moved: 0 };
+  const lookSens = () => (OPT.look || 1) * 0.0042 * (W3.camera ? W3.camera.fov / 55 : 1);
   app.addEventListener('pointerdown', e => {
-    if (G.state !== 'play') return;
-    if (e.target !== cv && !e.target.closest('#hud') && !e.target.closest('#toasts')) return;
-    const r = cv.getBoundingClientRect(); fire(e.clientX - r.left, e.clientY - r.top);
+    if (G.state !== 'play' && G.state !== 'menu') return;
+    if (e.target !== app && e.target !== uc && e.target !== cv && !e.target.closest('#hud') && !e.target.closest('#toasts') && !(G.state === 'menu' && e.target.closest('#ovTitle') && !e.target.closest('.sheet'))) return;
+    if (look.id != null) return;
+    look.id = e.pointerId; look.x = look.x0 = e.clientX; look.y = look.y0 = e.clientY; look.t0 = performance.now(); look.moved = 0;
+    try { app.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     e.preventDefault();
   }, { passive: false });
+  app.addEventListener('pointermove', e => {
+    if (e.pointerId !== look.id) return;
+    const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY;
+    look.moved = Math.max(look.moved, Math.hypot(e.clientX - look.x0, e.clientY - look.y0));
+    if (look.moved > 9) { const k = lookSens(); W3.look(-dx * k, (OPT.invert ? -dy : dy) * k); }
+  });
+  const lookEnd = e => {
+    if (e.pointerId !== look.id) return;
+    look.id = null;
+    if (e.type === 'pointerup' && look.moved <= 9 && performance.now() - look.t0 < 450 && G.state === 'play') {
+      const r = app.getBoundingClientRect(); fire(look.x0 - r.left, look.y0 - r.top);
+    }
+  };
+  app.addEventListener('pointerup', lookEnd); app.addEventListener('pointercancel', lookEnd);
+  window.addEventListener('keydown', e => {
+    if (G.state !== 'play') return;
+    const k = 0.06;
+    if (e.key === 'ArrowLeft') W3.look(-k, 0); else if (e.key === 'ArrowRight') W3.look(k, 0);
+    else if (e.key === 'ArrowUp') W3.look(0, k); else if (e.key === 'ArrowDown') W3.look(0, -k);
+    else if (e.key === 'r' || e.key === 'R') startReload();
+    else if (e.key === 'Escape' || e.key === 'p') pause();
+    else return;
+    e.preventDefault();
+  });
   $('#reloadBtn').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); startReload(); });
   function pause() { if (G.state !== 'play') return; G.state = 'paused'; navStack.length = 0; showOnly('ovPause'); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -856,7 +842,31 @@
   $('#gdBack').addEventListener('click', () => { gd.active = false; back(); });
   document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
   const mb = $('#bMute'); const setMuteLabel = () => mb.textContent = `Sound: ${sfx.muted ? 'off' : 'on'}`; setMuteLabel();
-  mb.addEventListener('click', () => { sfx.setMuted(!sfx.muted); setMuteLabel(); });
+  mb.addEventListener('click', () => { sfx.setMuted(!sfx.muted); setMuteLabel(); renderOpts(); });
+
+  // ---------- options ----------
+  const BIRD_LABEL = { large: 'Large', normal: 'Normal', real: 'Life size' };
+  function saveOpts() { store.set('opt', OPT); }
+  function renderOpts() {
+    $('#oSound').textContent = sfx.muted ? 'Off' : 'On';
+    $('#oBirds').textContent = BIRD_LABEL[OPT.birds] || 'Large';
+    $('#oLook').value = OPT.look;
+    $('#oInvert').textContent = OPT.invert ? 'On' : 'Off';
+    $('#oQuality').textContent = OPT.quality === 'low' ? 'Low' : 'High';
+  }
+  $('#bOpts').addEventListener('click', () => { sfx.unlock(); renderOpts(); go('ovOpts'); });
+  $('#oSound').addEventListener('click', () => { sfx.setMuted(!sfx.muted); setMuteLabel(); renderOpts(); });
+  $('#oBirds').addEventListener('click', () => {
+    const order = ['large', 'normal', 'real']; OPT.birds = order[(order.indexOf(OPT.birds) + 1) % order.length];
+    BIRD_K = BIRD_SIZES[OPT.birds]; saveOpts(); renderOpts();
+  });
+  $('#oLook').addEventListener('input', e => { OPT.look = +e.target.value; saveOpts(); });
+  $('#oInvert').addEventListener('click', () => { OPT.invert = !OPT.invert; saveOpts(); renderOpts(); });
+  $('#oQuality').addEventListener('click', () => {
+    OPT.quality = OPT.quality === 'low' ? 'high' : 'low'; saveOpts(); renderOpts();
+    W3.setQuality(OPT.quality); bgKey = ''; buildScene(7); // rebuild the marsh at the new detail level
+  });
+  $('#oReset').addEventListener('click', () => { store.set('best', {}); toast('Best scores cleared', 'info'); });
 
   // ---------- boot ----------
   window.addEventListener('resize', resize);
@@ -866,5 +876,5 @@
   requestAnimationFrame(loop);
 
   // test hooks (harmless in production)
-  window.KG = { G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, readyBirds, brief, startHunt, fire, project, birdWorld, lenPx, update, render, legality, endHunt, spawnFlock, mulberry };
+  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, readyBirds, brief, startHunt, fire, project, birdWorld, lenPx, update, render, legality, endHunt, spawnFlock, mulberry };
 })();

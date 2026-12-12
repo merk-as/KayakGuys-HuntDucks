@@ -1,0 +1,119 @@
+// Checks the game before a pull request is merged. Run it with:  node tools/check.mjs
+// It needs only Node.js 18+ (no npm install). GitHub runs it on every pull request.
+//
+// What it checks:
+//  1. every JavaScript file parses
+//  2. every script in index.html exists, and every hunt file is listed in index.html
+//  3. every hunt is filled in correctly (species exist, limits make sense, sky is known, decoys exist)
+//  4. species data is complete enough for the field guide
+import { readFileSync, readdirSync, existsSync, writeFileSync, mkdtempSync, statSync } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import vm from 'node:vm';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const errors = [], notes = [];
+const err = (m) => errors.push(m);
+const read = (p) => readFileSync(join(root, p), 'utf8');
+
+function walk(dir) {
+  const out = [];
+  for (const f of readdirSync(join(root, dir))) {
+    const p = join(dir, f);
+    if (statSync(join(root, p)).isDirectory()) { if (f !== 'vendor') out.push(...walk(p)); } else if (f.endsWith('.js') || f.endsWith('.mjs')) out.push(p);
+  }
+  return out;
+}
+
+// 1. syntax
+const tmp = mkdtempSync(join(tmpdir(), 'kgcheck-'));
+for (const f of [...walk('js'), ...walk('tools')]) {
+  const src = read(f);
+  const isModule = /^\s*(import|export)\s/m.test(src) || f.endsWith('.mjs');
+  const file = isModule ? join(tmp, relative(root, f).replace(/[\\/]/g, '_') + '.mjs') : join(root, f);
+  if (isModule) writeFileSync(file, src);
+  try { execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' }); }
+  catch (e) { err(`${f} does not parse:\n${String(e.stderr || e.message).split('\n').slice(0, 6).join('\n')}`); }
+}
+
+// 2. index.html scripts
+const html = read('index.html');
+const srcs = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]).filter((s) => !/^https?:/.test(s));
+for (const s of srcs) if (!existsSync(join(root, s))) err(`index.html loads ${s}, but that file does not exist`);
+const importMap = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
+if (importMap) for (const p of Object.values(JSON.parse(importMap[1]).imports)) if (!existsSync(join(root, p))) err(`import map points at ${p}, which does not exist`);
+const huntFiles = readdirSync(join(root, 'js/hunts')).filter((f) => f.endsWith('.js'));
+for (const f of huntFiles) if (!srcs.includes(`js/hunts/${f}`)) err(`js/hunts/${f} is not loaded: add <script defer src="js/hunts/${f}"></script> to index.html`);
+const order = srcs.map((s) => s.replace(/^\.\//, ''));
+const gi = order.indexOf('js/core/game.js');
+for (const f of huntFiles) { const i = order.indexOf(`js/hunts/${f}`); if (i > gi) err(`js/hunts/${f} must be listed before js/core/game.js in index.html`); }
+
+// 3 + 4. load the data the way the browser does, then validate it
+const sandbox = { window: {}, console, Math, JSON, Object, Array, Set, Map, Float32Array, Float64Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, Number, String, Boolean, Error };
+sandbox.window.window = sandbox.window;
+vm.createContext(sandbox);
+const load = (f) => { try { vm.runInContext(`(function(window){${read(f)}\n})(window);`, sandbox, { filename: f }); } catch (e) { err(`${f} failed to load: ${e.message}`); } };
+for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/core/d3engine.js']) load(f);
+for (const f of huntFiles) load(`js/hunts/${f}`);
+const W = sandbox.window;
+const SPECIES = W.SPECIES || [], SP = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
+const D3SP = (W.D3 && W.D3.SPECIES) || {};
+if (!SPECIES.length) err('js/data/species.js defined no species');
+
+for (const sp of SPECIES) {
+  const where = `species "${sp.id}"`;
+  for (const k of ['id', 'name', 'group', 'sizeIn', 'flight', 'plumages']) if (sp[k] == null) err(`${where} is missing "${k}"`);
+  for (const sex of ['drake', 'hen']) {
+    const pl = sp.plumages && sp.plumages[sex];
+    if (!pl) { err(`${where} has no ${sex} plumage`); continue; }
+    if (!Array.isArray(pl.fieldMarks) || !pl.fieldMarks.length) err(`${where} ${sex} needs at least one field mark`);
+  }
+  if (!D3SP[sp.id]) err(`${where} has no 3D model in js/core/d3engine.js`);
+  if (W.THUMBS && !W.THUMBS[`${sp.id}_drake`]) notes.push(`${where} has no field guide picture (images/thumbs/${sp.id}_drake.webp)`);
+}
+for (const p of W.CONFUSION || []) for (const k of ['a', 'b']) if (!SP[p[k]]) err(`confusion pair "${p.title}" names unknown species "${p[k]}"`);
+for (const [k, v] of Object.entries(W.THUMBS || {})) if (!existsSync(join(root, v))) err(`thumbnail for ${k} points at ${v}, which does not exist`);
+
+const HUNTS = W.KG_HUNTS || [];
+if (!HUNTS.length) err('no hunts were registered (js/hunts/*.js)');
+const ids = new Set();
+for (const h of HUNTS) {
+  const where = `hunt "${h.id || h.name || '?'}"`;
+  if (!h.id || typeof h.id !== 'string') err(`${where} needs an id`);
+  else if (ids.has(h.id)) err(`${where}: the id is used by another hunt`); else ids.add(h.id);
+  for (const k of ['name', 'sub', 'tip']) if (typeof h[k] !== 'string' || !h[k].trim()) err(`${where} needs "${k}" (text)`);
+  if (!['dawn', 'clear', 'overcast'].includes(h.sky)) err(`${where}: sky must be dawn, clear or overcast`);
+  if (!h.mix || typeof h.mix !== 'object' || !Object.keys(h.mix).length) err(`${where} needs a "mix" of species`);
+  else for (const [id, w] of Object.entries(h.mix)) {
+    if (!SP[id]) err(`${where}: mix has unknown species "${id}" (known: ${Object.keys(SP).join(', ')})`);
+    if (!(typeof w === 'number' && w > 0)) err(`${where}: mix weight for ${id} must be a number above 0`);
+  }
+  const r = h.rules || {};
+  if (!Number.isInteger(r.bag) || r.bag < 1 || r.bag > 25) err(`${where}: rules.bag must be a whole number from 1 to 25`);
+  if (r.only) { if (!Array.isArray(r.only)) err(`${where}: rules.only must be a list`); else for (const id of r.only) if (!SP[id]) err(`${where}: rules.only has unknown species "${id}"`); }
+  for (const [id, lim] of Object.entries(r.limits || {})) {
+    if (!SP[id]) err(`${where}: rules.limits has unknown species "${id}"`);
+    if (!Number.isInteger(lim.max) || lim.max < 0) err(`${where}: limit for ${id} needs max (0 or more)`);
+    if (lim.hen != null && (!Number.isInteger(lim.hen) || lim.hen < 0 || lim.hen > lim.max)) err(`${where}: hen limit for ${id} must be between 0 and its max`);
+    if (lim.max > r.bag) err(`${where}: limit for ${id} is bigger than the bag limit`);
+  }
+  if (!Array.isArray(h.text) || !h.text.length) err(`${where} needs "text": the rules shown on the briefing screen`);
+  if (h.decoys) for (const sex of ['drake', 'hen']) {
+    const list = h.decoys[sex];
+    if (!Array.isArray(list) || !list.length) { err(`${where}: decoys.${sex} must be a list`); continue; }
+    for (const k of list) { const id = k.slice(0, k.lastIndexOf('_')); if (!D3SP[id]) err(`${where}: decoy "${k}" has no 3D model`); }
+  }
+  const legal = Object.keys(h.mix || {}).filter((id) => (!r.only || r.only.includes(id)) && !((r.limits || {})[id] && r.limits[id].max === 0));
+  if (!legal.length) err(`${where}: no species in the mix is legal to shoot`);
+}
+
+// report
+for (const n of notes) console.log('note: ' + n);
+if (errors.length) {
+  console.error(`\n${errors.length} problem${errors.length === 1 ? '' : 's'} found:\n`);
+  for (const e of errors) console.error(' - ' + e.replace(/\n/g, '\n   '));
+  process.exit(1);
+}
+console.log(`All good: ${SPECIES.length} species, ${HUNTS.length} hunts (${HUNTS.map((h) => h.id).join(', ')}).`);

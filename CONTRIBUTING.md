@@ -1,0 +1,58 @@
+# Contributing
+
+Thanks for helping. The game is split into areas so you can work on one without touching the others.
+**Please keep each pull request to one area.** GitHub lists the areas a pull request changes, and a pull
+request that stays in one area is much easier to review and merge.
+
+| Area | Folder | Good first change? |
+| --- | --- | --- |
+| Hunts | `js/hunts/` | Yes. A new hunt is one new file plus one line in `index.html` |
+| 3D scene | `js/world/world3d.js` | Yes, if you know three.js |
+| Species data | `js/data/` | Corrections to field marks and colors |
+| Menus and styles | `index.html`, `style.css` | Small fixes |
+| Core game | `js/core/` | Talk to us first in an issue |
+
+Before you open a pull request, run `node tools/check.mjs` and play a hunt in a phone-sized browser window.
+
+## Add a hunt
+
+1. Copy `js/hunts/opening-morning.js` to a new file, for example `js/hunts/flooded-timber.js`.
+2. Change the fields (below).
+3. Add one line to `index.html`, with the other hunts and before `js/core/game.js`:
+   `<script defer src="js/hunts/flooded-timber.js"></script>`
+4. Run `node tools/check.mjs`.
+
+| Field | What it is |
+| --- | --- |
+| `id` | Short unique name, letters only. Best scores are saved under it, so don't change it later. |
+| `name`, `sub` | Title and one-line description on the hunt list. |
+| `sky` | `dawn`, `clear` or `overcast`. Sets the light and the marsh colors. |
+| `eclipse` | `true` for early season: drakes look like hens. |
+| `mix` | Which species fly and how often. Numbers are relative weights. Species ids are in `js/data/species.js`. |
+| `rules.bag` | Total bag limit. |
+| `rules.only` | Optional. A list of the only species that are open. Everything else is closed. |
+| `rules.limits` | Optional. Per-species limits, for example `mallard: { max: 4, hen: 2 }`. `max: 0` means closed. |
+| `text` | The rules as shown on the briefing screen. |
+| `tip` | One ID tip for this hunt. |
+| `decoys` | Decoy models for the spread, for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. |
+
+Game limits are for the game only. Real regulations vary by state and season, so keep hunts realistic but
+don't present them as legal advice.
+
+## Work on the 3D scene
+
+Everything you see except the ducks is in `js/world/world3d.js`. The ducks are drawn on a separate canvas
+by the duck engine. The game talks to the scene through a few functions (`build`, `render`, `renderFg`,
+`project`, `look`, `resize`, `hazeAt`, `waterAt`), and those need to keep working the same way.
+Units are yards; the game's Z (straight ahead) is three.js `-z`.
+
+Keep it running smoothly on a mid-range phone. Use the Options screen's **Graphics: Low** setting to test the
+lighter version too.
+
+## Rules for every pull request
+
+- No new outside services, trackers or ads.
+- No code loaded from other websites. Put libraries in `js/vendor/` with their license.
+- No minified or obfuscated code except files in `js/vendor/`.
+- Don't add a build step or npm packages without asking first.
+- By contributing, you agree your code is released under the MIT license.
