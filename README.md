@@ -16,7 +16,7 @@ drawn by our own duck engine, so each species shows its real field marks.
 index.html          menus and HUD, and the list of scripts the game loads
 style.css           all the styles
 js/hunts/           one file per hunt: species mix, bag limits, rules text, sky, decoys
-js/world/           the 3D marsh: sky, water, reeds, trees, the kayak
+js/world/           the 3D marsh: sky, mirror water, marsh plants, the kayak
 js/data/            species (colors, field marks, flight), look-alike pairs, field guide pictures
 js/core/            the game itself (rules, scoring, shooting, retrieving) and the duck engine
 js/vendor/          three.js
