@@ -130,9 +130,15 @@
   }
 
 
-  function catmull(p0, p1, p2, p3, u) {
-    const u2 = u * u, u3 = u2 * u;
-    return p1.map((_, i) => 0.5 * ((2 * p1[i]) + (-p0[i] + p2[i]) * u + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * u2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * u3));
+  // centripetal Catmull-Rom: follows the points without the loops and overshoots the plain version makes
+  // when the points are spaced unevenly (those showed up as birds darting or jumping)
+  function crPoint(p0, p1, p2, p3, u) {
+    const kn = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])));
+    const t1 = kn(p0, p1), t2 = t1 + kn(p1, p2), t3 = t2 + kn(p2, p3), t = t1 + (t2 - t1) * u;
+    const L = (a, b, ta, tb) => a.map((v, i) => ((tb - t) * v + (t - ta) * b[i]) / (tb - ta));
+    const A1 = L(p0, p1, 0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
+    const B1 = L(A1, A2, 0, t2), B2 = L(A2, A3, t1, t3);
+    return L(B1, B2, t1, t2);
   }
   function makePath(kind, side, r, sp) {
     const fast = sp.group === 'teal' || sp.flight.style === 'fast_direct';
@@ -164,21 +170,35 @@
     pts.unshift({ p: ext(pts[0].p, pts[1].p, 14), v: pts[0].v * 1.1, m: 'flap', roll: 0 });
     pts.push({ p: ext(pts[pts.length - 1].p, pts[pts.length - 2].p, 16), v: pts[pts.length - 1].v * 1.15, m: 'flap', roll: 0 });
     pts.forEach(q => { q.v *= spd; q.m = q.m || 'flap'; q.roll = q.roll || 0; q.p[1] += EYE - 1; }); // paths were laid out for a 1 yd eye
-    // timing by segment length
-    const T = [0];
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1].p, b = pts[i].p, d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-      T.push(T[i - 1] + d / ((pts[i - 1].v + pts[i].v) / 2));
+    return samplePath(pts);
+  }
+  // Walk the curve in small steps and time it by distance, so speed follows the path smoothly.
+  // Speeds ease between the points and are limited by how fast a duck can really speed up or brake.
+  const ACCEL = 3.5, BRAKE = 5.5; // yd/s per second
+  function samplePath(pts) {
+    const n = pts.length, P = k => pts[clamp(k, 0, n - 1)].p;
+    const ghost = (a, b) => a.map((v, i) => 2 * v - b[i]); // extra point past each end
+    const S = [], V = [], seg = [], uu = [];
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = i === 0 ? ghost(P(0), P(1)) : P(i - 1), p3 = i + 2 >= n ? ghost(P(n - 1), P(n - 2)) : P(i + 2);
+      const chord = Math.hypot(...P(i + 1).map((v, k) => v - P(i)[k])), steps = Math.max(4, Math.ceil(chord / 0.6));
+      for (let j = (i === 0 ? 0 : 1); j <= steps; j++) {
+        const u = j / steps, e = u * u * (3 - 2 * u);
+        S.push(crPoint(p0, P(i), P(i + 1), p3, u)); V.push(lerp(pts[i].v, pts[i + 1].v, e)); seg.push(i); uu.push(u);
+      }
     }
-    return { pts, T, dur: T[T.length - 1] };
+    const D = [0]; for (let k = 1; k < S.length; k++) D.push(D[k - 1] + Math.hypot(S[k][0] - S[k - 1][0], S[k][1] - S[k - 1][1], S[k][2] - S[k - 1][2]));
+    for (let k = 1; k < S.length; k++) V[k] = Math.min(V[k], Math.sqrt(V[k - 1] * V[k - 1] + 2 * ACCEL * (D[k] - D[k - 1]))); // can't speed up too fast
+    for (let k = S.length - 2; k >= 0; k--) V[k] = Math.min(V[k], Math.sqrt(V[k + 1] * V[k + 1] + 2 * BRAKE * (D[k + 1] - D[k]))); // or brake too hard
+    const T = [0]; for (let k = 1; k < S.length; k++) T.push(T[k - 1] + (D[k] - D[k - 1]) / Math.max(1, (V[k] + V[k - 1]) / 2));
+    return { pts, S, T, seg, uu, dur: T[T.length - 1] };
   }
   function pathAt(path, t) {
-    const { pts, T } = path; t = clamp(t, 0, path.dur - 1e-6);
-    let i = 0; while (i < T.length - 2 && t > T[i + 1]) i++;
-    const u = (t - T[i]) / (T[i + 1] - T[i]);
-    const P = k => pts[clamp(k, 0, pts.length - 1)].p;
-    const pos = catmull(P(i - 1), P(i), P(i + 1), P(i + 2), u);
-    const a = pts[i], b = pts[i + 1];
+    const { pts, S, T, seg, uu } = path; t = clamp(t, 0, path.dur - 1e-6);
+    let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+    const f = (t - T[lo]) / Math.max(1e-6, T[hi] - T[lo]);
+    const pos = S[lo].map((v, i) => v + (S[hi][i] - v) * f);
+    const i = seg[lo], u = uu[lo], a = pts[i], b = pts[i + 1];
     return { pos, mode: u < 0.85 ? a.m : b.m, roll: lerp(a.roll, b.roll, u), feet: !!(a.feet || (b.feet && u > 0.6)) };
   }
 
@@ -228,7 +248,7 @@
     const sp = SP[id];
     return { id, sp, sex, key: `${id}_${(G.hunt.eclipse && sex === 'drake') ? 'hen' : sex}`, eclipse: !!G.hunt.eclipse,
       off: [(r() - 0.5) * 7 * tight + (i % 2 ? 1 : -1) * i * 0.9 * tight, (r() - 0.5) * 3 * tight, (r() - 0.5) * 5 * tight - i * 0.6],
-      ph: r() * 10, wob: sp.flight.style === 'erratic' ? 1.1 : 0.35, alive: true, lastFlip: false, minRange: 999 };
+      ph: r() * 10, wob: sp.flight.style === 'erratic' ? 0.8 : 0.3, alive: true, lastFlip: false, minRange: 999 };
   }
 
   function birdWorld(fl, b, t) {
@@ -271,17 +291,22 @@
     G.fx.push({ k: 'flash', t: 0 });
     G.fx.push({ k: 'ring', x: tx, y: ty, t: 0 });
     // find birds in the pattern
+    // The pattern is a cone: about 19 inches across at 40 yards with life-size birds, so it covers the same
+    // share of the flock at any range. Only the bird closest to your tap gets a little touch-screen help.
+    const cone = 0.013 * Math.sqrt(BIRD_K / BIRD_SIZES.real) * W3.focal(); // pattern radius in px
+    const assist = 10 + BIRD_K * 3.5; // px of slack for a finger on the bird you aimed at
     const cands = [];
     for (const fl of G.flocks) for (const b of fl.birds) {
       if (!b.alive) continue;
       const { pos } = birdWorld(fl, b, fl.t);
       const p = project(...pos); const L = lenPx(b.sp, p.range);
-      const R = Math.max(30, L * 0.55);
+      const R = L * 0.4 + cone; // in the pattern if the shot cone touches the bird's body
       const d = Math.hypot(p.sx - tx, p.sy - ty);
-      if (d < R * 1.9) cands.push({ fl, b, pos, p, d, R });
+      if (d < Math.max(R, assist) * 1.9) cands.push({ fl, b, pos, p, d, R });
     }
     cands.sort((a, b) => a.d - b.d);
     const near = cands[0];
+    if (near) near.R = Math.max(near.R, assist);
     let outcome = 'miss';
     if (near) G.fx.push({ k: 'txt', x: tx, y: ty - 26, t: 0, s: `${Math.round(near.p.range)} yds`, c: near.p.range > 45 ? '#ff6b5b' : near.p.range > 35 ? '#ffcf4a' : '#ffffff' });
     const hits = cands.filter(c => c.d < c.R);
@@ -293,7 +318,7 @@
       if (Math.random() < pk * (i === 0 ? 1 : 0.6)) { kill(c); anyHit = true; }
       c.fl.shotAt = true;
     });
-    if (!hits.length && near && near.d < near.R * 1.9) near.fl.shotAt = true;
+    if (!hits.length && near) near.fl.shotAt = true;
     if (skybust) { G.score -= 50; toast('Skybusting: too far, −50', 'bad'); outcome = 'sky'; }
     if (anyHit) outcome = G.shots.length && G.shots[G.shots.length - 1] === 'pending' ? outcome : 'hit';
     G.shots.push(anyHit ? (G.lastShotViolation ? 'viol' : 'legal') : skybust ? 'sky' : 'miss');
