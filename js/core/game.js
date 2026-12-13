@@ -625,6 +625,14 @@
   function go(id) { navStack.push(id); showOnly(id); }
   function back() { navStack.pop(); const prev = navStack[navStack.length - 1] || 'ovTitle'; if (prev === 'ovGDetail') { gd.active = false; } showOnly(prev); if (prev !== 'ovGDetail') gd.active = false; }
 
+  // "From the blind": a different Kayak Guys article after each hunt (js/data/articles.js), in turn
+  function showArticle() {
+    const list = window.KG_ARTICLES || []; if (!list.length) return;
+    const n = store.get('art', 0), a = list[n % list.length]; store.set('art', n + 1);
+    const u = new URL(a.url); u.searchParams.set('utm_source', 'huntducks'); u.searchParams.set('utm_medium', 'game'); u.searchParams.set('utm_campaign', 'from_the_blind'); u.searchParams.set('utm_content', a.id);
+    $('#fbHead').textContent = a.head; $('#fbBlurb').textContent = a.blurb;
+    const l = $('#fbLink'); l.textContent = a.cta; l.href = u.toString();
+  }
   function endHunt(limited) {
     if (G.ended) return; G.ended = true;
     for (const it of G.retrieve) G.score += it.verdict.pts; // still scored (and still a violation) if left on the water
@@ -659,6 +667,7 @@
     const viols = G.bag.filter(b => !b.ok).map(b => b.id);
     const pair = CONFUSION.find(p => viols.includes(p.a) || viols.includes(p.b)) || CONFUSION.find(p => G.hunt.mix[p.a] && G.hunt.mix[p.b]);
     $('#endLearn').innerHTML = pair ? `<h3 class="head">ID lesson: ${pair.title}</h3><p>${pair.tip}</p>` : `<h3 class="head">ID lesson</h3><p>${G.hunt.tip}</p>`;
+    showArticle();
     setTimeout(() => { navStack.length = 0; navStack.push('ovEnd'); showOnly('ovEnd'); }, 600);
   }
   function emojiGrid() { return G.shots.map(s => ({ legal: '🟩', viol: '🟥', sky: '🟨', miss: '⬜' }[s] || '⬜')).join(''); }

@@ -116,7 +116,8 @@ ul.rules { margin: 6px 0 2px; padding-left: 18px; } ul.rules li { margin: 4px 0;
 .foot { margin-top: auto; padding-top: 16px; text-align: center; font-size: 12.5px; color: #85837c; }
 #ovTitle .foot { margin-top: 14px; padding-top: 0; }
 .foot a, .ov a { color: var(--kg-link); font-weight: 700; }
-.ov a.btn { color: var(--kg-olive); }
+.ov a.btn.ghost { color: var(--kg-olive); }
+.ov a.btn:not(.ghost) { color: var(--kg-paper); margin-top: 10px; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .x { width: auto; padding: 8px 14px; font-size: 13px; }
 .tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--kg-sage-l); color: var(--kg-forest); margin-left: 6px; vertical-align: middle; font-weight: 700; }

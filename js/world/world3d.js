@@ -578,7 +578,6 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   // ---- the marsh plants ----
   // Each hunt can set its own mix (scene.plants) and season (scene.season: 0 green .. 1 brown).
   const p = Object.assign({}, P, SC.season == null ? {} : { mixG: SC.season });
-  const pDry = Object.assign({}, P, { mixG: 0.85 }); // the cut grass on the kayak is cured and tan
   const T = {
     sedge: [grassCard(61, p), grassCard(62, p)], cattail: [reedCard(63, p)], smartweed: [smartweedCard(64, p), smartweedCard(66, p)],
     bulrush: [bulrushCard(65, p)], millet: [milletCard(67, p)],
@@ -664,31 +663,6 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     const kayak = new THREE.Group(); kayak.add(hull, deck);
     // you sit near the stern; most of the boat is out in front of you
     kayak.position.set(0, 0.2, -1.35);
-    // blind brush: clumps of cut marsh grass tucked along both gunwales and over the bow
-    {
-      const R2 = rng(99), n = low ? 90 : 170, kTex = [grassCard(71, pDry), grassCard(72, pDry), milletCard(73, pDry)];
-      const spots = kTex.map(() => []);
-      for (let i = 0; i < n; i++) {
-        const onDeck = i % 7 === 0, side = i % 2 ? 1 : -1, u = onDeck ? -0.95 + R2() * 0.45 : R2() * 1.9 - 1; // along the hull, bow = -1
-        const half = 0.42 * Math.sqrt(Math.max(0, 1 - u * u));
-        const nearEye = u > 0.35; // beside the cockpit: keep it low so it frames the view instead of blocking it
-        const x = onDeck ? (R2() - 0.5) * 0.25 : side * (half + 0.04), y = onDeck ? 0.07 : 0.04;
-        const tilt = onDeck ? (R2() - 0.5) * 1.4 : -side * (0.6 + R2() * 0.6);
-        const h = (onDeck ? 0.2 + R2() * 0.15 : 0.28 + R2() * 0.24) * (nearEye ? 0.7 : 1);
-        spots[(R2() * kTex.length) | 0].push([x, y, u * 2.0, h, tilt, R2() * 6.28]);
-      }
-      kTex.forEach((tex, ti) => {
-        const list = spots[ti]; if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(clumpGeo(3, 0.3), swayMat({ map: tex, alphaTest: 0.45, alphaToCoverage: true, color: new THREE.Color(0.85, 0.85, 0.85) }, true), list.length);
-        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color();
-        list.forEach(([x, y, z, h, tilt, rot], i) => {
-          v.set(x, y, z); q.setFromEuler(new THREE.Euler((R2() - 0.5) * 0.3, rot, tilt, 'ZYX'));
-          s.set(h * 1.1, h, h * 1.1); m4.compose(v, q, s); mesh.setMatrixAt(i, m4);
-          const k = 0.85 + R2() * 0.3; mesh.setColorAt(i, c.setRGB(k, k, k));
-        });
-        mesh.frustumCulled = false; kayak.add(mesh);
-      });
-    }
     groups.fg.add(kayak);
     W3.kayak = kayak;
   }

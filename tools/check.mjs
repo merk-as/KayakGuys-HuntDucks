@@ -55,12 +55,21 @@ const sandbox = { window: {}, console, Math, JSON, Object, Array, Set, Map, Floa
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 const load = (f) => { try { vm.runInContext(`(function(window){${read(f)}\n})(window);`, sandbox, { filename: f }); } catch (e) { err(`${f} failed to load: ${e.message}`); } };
-for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/core/d3engine.js']) load(f);
+for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/data/articles.js', 'js/core/d3engine.js']) load(f);
 for (const f of huntFiles) load(`js/hunts/${f}`);
 const W = sandbox.window;
 const SPECIES = W.SPECIES || [], SP = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 const D3SP = (W.D3 && W.D3.SPECIES) || {};
 if (!SPECIES.length) err('js/data/species.js defined no species');
+
+// "From the blind" articles: complete, and only links to kayakguys.com
+{ const seen = new Set();
+  for (const a of W.KG_ARTICLES || []) {
+    const where = `article "${a.id || a.head || '?'}" (js/data/articles.js)`;
+    for (const k of ['id', 'head', 'blurb', 'cta', 'url']) if (typeof a[k] !== 'string' || !a[k].trim()) err(`${where} needs "${k}" (text)`);
+    if (a.id) { if (seen.has(a.id)) err(`${where}: the id is used twice`); seen.add(a.id); }
+    if (typeof a.url === 'string' && !/^https:\/\/kayakguys\.com\//.test(a.url)) err(`${where}: url must start with https://kayakguys.com/`);
+  } }
 
 for (const sp of SPECIES) {
   const where = `species "${sp.id}"`;
