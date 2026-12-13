@@ -28,7 +28,7 @@
     set(k, v) { try { localStorage.setItem('kg_duck_' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
   };
   // player options (Options screen), saved on this device
-  const OPT = Object.assign({ look: 1, invert: false, birds: 'large', quality: 'high' }, store.get('opt', {}));
+  const OPT = Object.assign({ look: 1, invert: false, birds: 'normal', quality: 'high' }, store.get('opt', {}));
   const BIRD_SIZES = { large: 4.5, normal: 3.2, real: 1.8 };
   const parseLook = x => { const [id, sex] = String(x).split(':'); return { id: id.replace(/[_ ](drake|hen)$/, ''), sex: sex || (/hen$/.test(x) ? 'hen' : /drake$/.test(x) ? 'drake' : null) }; };
   const label = (sp, sex, eclipse) => eclipse && sex === 'drake' ? `${sp.name} (eclipse drake)` : `${sex === 'hen' ? 'Hen' : 'Drake'} ${sp.name}`;
@@ -42,7 +42,7 @@
   // EYE: your eye height sitting in a kayak, in yards. BIRD_K: birds are drawn bigger than life so you can
   // read field marks on a phone (1 = true size). Decoys and birds on the water get a smaller boost.
   let W = 390, H = 844, DPR = 1, EYE = W3.eye, bgKey = '';
-  let BIRD_K = BIRD_SIZES[OPT.birds] || 4.5; const WATER_K = 0.8;
+  let BIRD_K = BIRD_SIZES[OPT.birds] || BIRD_SIZES.normal; const WATER_K = 0.8;
   function resize() {
     const r = app.getBoundingClientRect();
     W = r.width; H = r.height; DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -887,7 +887,7 @@
   function saveOpts() { store.set('opt', OPT); }
   function renderOpts() {
     $('#oSound').textContent = sfx.muted ? 'Off' : 'On';
-    $('#oBirds').textContent = BIRD_LABEL[OPT.birds] || 'Large';
+    $('#oBirds').textContent = BIRD_LABEL[OPT.birds] || 'Normal';
     $('#oLook').value = OPT.look;
     $('#oInvert').textContent = OPT.invert ? 'On' : 'Off';
     $('#oQuality').textContent = OPT.quality === 'low' ? 'Low' : 'High';
