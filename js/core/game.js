@@ -824,15 +824,22 @@
   // Shares a link to /share (functions/share.js), which gives Facebook and other apps a preview card with
   // the score, the hunt and a picture of it, then sends whoever taps it on to the game.
   const PLAY_URL = 'https://huntducks.kayakguys.com/';
+  const shareUrl = () => `${PLAY_URL}share?hunt=${encodeURIComponent(G.hunt.id)}&score=${Math.max(0, G.score)}`;
   async function share() {
     const legal = G.bag.filter(b => b.ok).length, viol = G.bag.filter(b => !b.ok).length;
     const score = Math.max(0, G.score);
-    const url = `${PLAY_URL}share?hunt=${encodeURIComponent(G.hunt.id)}&score=${score}`;
+    const url = shareUrl();
     const line1 = G.bust ? `Ticketed by the warden on ${G.hunt.name} 😬` : `I scored ${score} on ${G.hunt.name} in Duck Hunting ID 🦆`;
     const line2 = `${legal}/${G.hunt.rules.bag} legal · ${viol} violation${viol === 1 ? '' : 's'}${G.passes ? ` · ${G.passes} good pass${G.passes === 1 ? '' : 'es'}` : ''}`;
     const text = [line1, line2, emojiGrid(), 'Play now, free:'].filter(Boolean).join('\n');
     try { if (navigator.share) { await navigator.share({ title: `I scored ${score} on ${G.hunt.name}`, text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score and link copied. Paste it anywhere.', 'good'); } catch (e) { toast('Could not open sharing here', 'info'); }
+  }
+
+  // Facebook's app ignores the card when it gets a link from the phone's share menu, so this opens
+  // Facebook's own share page, which reads the card from /share and shows the score and picture.
+  function shareFacebook() {
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl())}`, '_blank', 'noopener');
   }
 
   // ---------- input ----------
@@ -883,6 +890,7 @@
   $('#bAgain').addEventListener('click', () => brief(G.hunt, false));
   $('#bHome').addEventListener('click', () => { G.state = 'menu'; G.floaters = []; navStack.length = 0; go('ovTitle'); });
   $('#bShare').addEventListener('click', share);
+  $('#bFacebook').addEventListener('click', shareFacebook);
   $('#gdBack').addEventListener('click', () => { gd.active = false; back(); });
   document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
   const mb = $('#bMute'); const setMuteLabel = () => mb.textContent = `Sound: ${sfx.muted ? 'off' : 'on'}`; setMuteLabel();
