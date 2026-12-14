@@ -135,3 +135,7 @@ input[type=range] { width: 140px; accent-color: var(--kg-olive); }
   #ovTitle h1.head { font-size: 30px; }
   #toasts { top: calc(var(--safe-t) + 78px); }
 }
+
+/* challenge links: the score a friend sent you */
+.ov p.challenge, .challenge { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--kg-olive); color: var(--kg-paper); font-weight: 700; }
+.challenge[hidden] { display: none; }

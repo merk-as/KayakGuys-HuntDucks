@@ -669,7 +669,8 @@
     const legal = G.bag.filter(b => b.ok).length, viol = G.bag.filter(b => !b.ok).length;
     const best = store.get('best', {}); const prevBest = best[G.hunt.id] || 0;
     if (G.score > prevBest) { best[G.hunt.id] = G.score; store.set('best', best); }
-    $('#endKicker').textContent = 'Hunt over';
+    const ch = G.challenge && G.challenge.hunt === G.hunt && G.challenge.seed === G.seed ? G.challenge : null;
+    $('#endKicker').textContent = !ch ? 'Hunt over' : G.score > ch.score ? `You beat your friend's ${ch.score}!` : `Your friend's score to beat: ${ch.score}`;
     $('#endTitle').textContent = G.bust ? 'Ticketed. Hunt over' : limited ? 'Limited out!' : legal ? 'Good hunt' : 'Tough morning';
     const eb = $('#endBust'); eb.style.display = G.bust ? 'block' : 'none';
     if (G.bust) eb.innerHTML = `<h3 class="head">The warden stopped your hunt</h3><p><b>${G.bust.bird}</b>: ${G.bust.why}. Any violation ends the hunt with a score of 0. If you're not sure, let it fly.</p>`;
@@ -698,9 +699,11 @@
   function emojiGrid() { return G.shots.map(s => ({ legal: '🟩', viol: '🟥', sky: '🟨', miss: '⬜' }[s] || '⬜')).join(''); }
   function dateKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
-  function brief(hunt, daily) {
-    G.pending = { hunt, daily };
-    $('#briefKicker').textContent = 'Hunt';
+  function brief(hunt, daily, ch) {
+    G.pending = { hunt, daily, seed: ch ? ch.seed : null };
+    $('#briefKicker').textContent = ch ? 'Challenge' : 'Hunt';
+    const cb = $('#briefChallenge'); cb.hidden = !ch;
+    if (ch) cb.textContent = `A friend scored ${ch.score} on this hunt. Same ducks, same flight paths. Beat it.`;
     $('#briefName').textContent = hunt.name;
     $('#briefSub').textContent = hunt.sub;
     $('#briefBagH').textContent = `Bag limit: ${hunt.rules.bag}`;
@@ -821,12 +824,26 @@
   })();
 
   // ---------- share ----------
+  // The share link is a challenge: it opens the same hunt with the same birds (same seed), and shows
+  // the friend the score to beat. Link format: ?c=<hunt id>.<seed>.<score>
+  const PLAY_URL = 'https://huntducks.kayakguys.com/';
+  function challengeUrl() { return `${PLAY_URL}?c=${encodeURIComponent(G.hunt.id)}.${G.seed}.${Math.max(0, G.score)}`; }
+  function readChallenge() {
+    const m = /^([a-z0-9_-]{1,40})\.(\d{1,10})\.(\d{1,5})$/i.exec(new URLSearchParams(location.search).get('c') || '');
+    const hunt = m && HUNTS.find(h => h.id === m[1]);
+    return hunt ? { hunt, seed: Number(m[2]) >>> 0, score: Number(m[3]) } : null;
+  }
   async function share() {
-    const url = /kayakguys\.com$/.test(location.hostname) ? location.href.split('#')[0] : 'https://kayakguys.com';
     const legal = G.bag.filter(b => b.ok).length, viol = G.bag.filter(b => !b.ok).length;
-    const text = `🦆 Kayak Guys - Duck Hunting ID · ${G.hunt.name}\nScore ${G.score} · ${legal}/${G.hunt.rules.bag} legal · ${viol} violation${viol === 1 ? '' : 's'}${G.passes ? ` · ${G.passes} good pass${G.passes === 1 ? '' : 'es'}` : ''}\n${emojiGrid()}\nCan you tell your ducks apart?`;
-    try { if (navigator.share) { await navigator.share({ title: 'Kayak Guys - Duck Hunting ID', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score copied. Paste it anywhere.', 'good'); } catch (e) { toast('Could not open sharing here', 'info'); }
+    const ch = G.challenge && G.challenge.hunt === G.hunt && G.challenge.seed === G.seed ? G.challenge : null;
+    const line1 = G.bust ? `Ticketed by the warden on ${G.hunt.name} 😬`
+      : ch && G.score > ch.score ? `I beat my friend's ${ch.score} with ${G.score} on ${G.hunt.name} 🏆`
+      : `I scored ${G.score} on ${G.hunt.name}`;
+    const line2 = `${legal}/${G.hunt.rules.bag} legal · ${viol} violation${viol === 1 ? '' : 's'}${G.passes ? ` · ${G.passes} good pass${G.passes === 1 ? '' : 'es'}` : ''}`;
+    const text = ['🦆 Duck Hunting ID by Kayak Guys', line1, line2, emojiGrid(), `Same hunt, same ducks. Can you beat ${Math.max(0, G.score)}?`].filter(Boolean).join('\n');
+    const url = challengeUrl();
+    try { if (navigator.share) { await navigator.share({ title: 'Duck Hunting ID: can you beat my score?', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score and link copied. Paste it anywhere.', 'good'); } catch (e) { toast('Could not open sharing here', 'info'); }
   }
 
   // ---------- input ----------
@@ -873,8 +890,8 @@
   $('#bHunts').addEventListener('click', () => { sfx.unlock(); huntList(); go('ovHunts'); });
   $('#bGuide').addEventListener('click', () => { guideList(); go('ovGuide'); });
   $('#bHow').addEventListener('click', () => go('ovHow'));
-  $('#bStart').addEventListener('click', () => { sfx.unlock(); const { hunt, daily } = G.pending; startHunt(hunt, false, (Math.random() * 2 ** 31) | 0); });
-  $('#bAgain').addEventListener('click', () => brief(G.hunt, false));
+  $('#bStart').addEventListener('click', () => { sfx.unlock(); const { hunt, daily } = G.pending; startHunt(hunt, false, G.pending.seed != null ? G.pending.seed : (Math.random() * 2 ** 31) | 0); });
+  $('#bAgain').addEventListener('click', () => brief(G.hunt, false, G.challenge && G.challenge.hunt === G.hunt ? G.challenge : null)); // a challenge replays the same ducks
   $('#bHome').addEventListener('click', () => { G.state = 'menu'; G.floaters = []; navStack.length = 0; go('ovTitle'); });
   $('#bShare').addEventListener('click', share);
   $('#gdBack').addEventListener('click', () => { gd.active = false; back(); });
@@ -910,6 +927,8 @@
   window.addEventListener('resize', resize);
   resize(); skyName = 'dawn'; buildScene(7); navStack.push('ovTitle');
   G.attractT = 0.3;
+  G.challenge = readChallenge();
+  if (G.challenge) brief(G.challenge.hunt, false, G.challenge);
   if (FL) { FL.pin('menu', ['decoy_mallard_drake', 'decoy_mallard_hen', 'mallard_drake', 'mallard_hen']); FL.need(['decoy_mallard_drake', 'decoy_mallard_hen', 'mallard_drake', 'mallard_hen']).then(() => { const h = HUNTS[0]; if (!FL.pins.hunt) { FL.pin('next', huntKeys(h)); return FL.need(huntKeys(h)); } }); } // the first hunt paints ahead
   requestAnimationFrame(loop);
 
