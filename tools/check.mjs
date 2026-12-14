@@ -40,7 +40,10 @@ for (const f of [...walk('js'), ...walk('tools')]) {
 
 // 2. index.html scripts
 const html = read('index.html');
-const srcs = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]).filter((s) => !/^https?:/.test(s));
+const srcs = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]).filter((s) => !/^https?:/.test(s)).map((s) => s.split('?')[0]);
+// every local script and style.css carries the same ?v= so phones load fresh code after an update
+const versions = new Set([...html.matchAll(/(?:src|href)="(?:js\/[^"]+\.js|style\.css)(\?v=[^"]*)?"/g)].map((m) => m[1] || 'none'));
+if (versions.size !== 1 || versions.has('none')) err(`index.html: every js/ script and style.css needs the same ?v= (found ${[...versions].join(', ')})`);
 for (const s of srcs) if (!existsSync(join(root, s))) err(`index.html loads ${s}, but that file does not exist`);
 const importMap = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
 if (importMap) for (const p of Object.values(JSON.parse(importMap[1]).imports)) if (!existsSync(join(root, p))) err(`import map points at ${p}, which does not exist`);

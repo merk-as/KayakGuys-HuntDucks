@@ -58,4 +58,5 @@ lighter version too.
 - No other code loaded from other websites. Put libraries in `js/vendor/` with their license.
 - No minified or obfuscated code except files in `js/vendor/`.
 - Don't add a build step or npm packages without asking first.
+- If you change anything in `js/` or `style.css`, change the `?v=` number in `index.html` (same value on every line) so phones load the new code. `node tools/check.mjs` checks they match.
 - By contributing, you agree your code is released under the MIT license.

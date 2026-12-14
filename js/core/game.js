@@ -693,6 +693,7 @@
     const pair = CONFUSION.find(p => viols.includes(p.a) || viols.includes(p.b)) || CONFUSION.find(p => G.hunt.mix[p.a] && G.hunt.mix[p.b]);
     $('#endLearn').innerHTML = pair ? `<h3 class="head">ID lesson: ${pair.title}</h3><p>${pair.tip}</p>` : `<h3 class="head">ID lesson</h3><p>${G.hunt.tip}</p>`;
     showArticle();
+    setFacebookLink();
     setTimeout(() => { navStack.length = 0; navStack.push('ovEnd'); showOnly('ovEnd'); }, 600);
   }
   function emojiGrid() { return G.shots.map(s => ({ legal: '🟩', viol: '🟥', sky: '🟨', miss: '⬜' }[s] || '⬜')).join(''); }
@@ -836,10 +837,11 @@
     try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score and link copied. Paste it anywhere.', 'good'); } catch (e) { toast('Could not open sharing here', 'info'); }
   }
 
-  // Facebook's app ignores the card when it gets a link from the phone's share menu, so this opens
-  // Facebook's own share page, which reads the card from /share and shows the score and picture.
-  function shareFacebook() {
-    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl())}`, '_blank', 'noopener');
+  // Facebook's app ignores the card when it gets a link from the phone's share menu, so this button is a
+  // plain link to Facebook's own share page, which reads the card from /share. It's a real link (not
+  // window.open) so iPhones never block it as a popup.
+  function setFacebookLink() {
+    $('#bFacebook').href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl())}`;
   }
 
   // ---------- input ----------
@@ -890,7 +892,6 @@
   $('#bAgain').addEventListener('click', () => brief(G.hunt, false));
   $('#bHome').addEventListener('click', () => { G.state = 'menu'; G.floaters = []; navStack.length = 0; go('ovTitle'); });
   $('#bShare').addEventListener('click', share);
-  $('#bFacebook').addEventListener('click', shareFacebook);
   $('#gdBack').addEventListener('click', () => { gd.active = false; back(); });
   document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
   const mb = $('#bMute'); const setMuteLabel = () => mb.textContent = `Sound: ${sfx.muted ? 'off' : 'on'}`; setMuteLabel();
