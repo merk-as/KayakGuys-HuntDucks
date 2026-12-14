@@ -37,6 +37,8 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `tip` | One ID tip for this hunt. |
 | `decoys` | Decoy models for the spread, for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. |
 
+Optional: to give a new hunt its own Facebook/link preview when players share their score, add it to `HUNTS` in `functions/share.js` and put a 1200x630 picture in `images/share/`. Without that it shares with the general picture. `node tools/check.mjs` reminds you.
+
 Game limits are for the game only. Real regulations vary by state and season, so keep hunts realistic but
 don't present them as legal advice.
 

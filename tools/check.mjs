@@ -132,6 +132,12 @@ for (const h of HUNTS) {
 }
 
 // report
+// share previews (functions/share.js): every hunt should have its own line and picture
+{ const fn = read('functions/share.js');
+  for (const h of HUNTS) if (h.id && !new RegExp(`\\b${h.id}:\\s*\\{\\s*name:`).test(fn)) notes.push(`hunt "${h.id}" has no share preview yet: add it to HUNTS in functions/share.js with a picture in images/share/ (it shares with the general picture until then)`);
+  for (const [, img] of fn.matchAll(/image:\s*'([^']+)'/g)) if (!existsSync(join(root, 'images/share', img))) err(`functions/share.js uses images/share/${img}, but that file does not exist`);
+  if (!existsSync(join(root, 'images/share/general.jpg'))) err('images/share/general.jpg is missing (the share preview for hunts without their own picture)'); }
+
 for (const n of notes) console.log('note: ' + n);
 if (errors.length) {
   console.error(`\n${errors.length} problem${errors.length === 1 ? '' : 's'} found:\n`);

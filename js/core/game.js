@@ -821,12 +821,18 @@
   })();
 
   // ---------- share ----------
+  // Shares a link to /share (functions/share.js), which gives Facebook and other apps a preview card with
+  // the score, the hunt and a picture of it, then sends whoever taps it on to the game.
+  const PLAY_URL = 'https://huntducks.kayakguys.com/';
   async function share() {
-    const url = /kayakguys\.com$/.test(location.hostname) ? location.href.split('#')[0] : 'https://kayakguys.com';
     const legal = G.bag.filter(b => b.ok).length, viol = G.bag.filter(b => !b.ok).length;
-    const text = `🦆 Kayak Guys - Duck Hunting ID · ${G.hunt.name}\nScore ${G.score} · ${legal}/${G.hunt.rules.bag} legal · ${viol} violation${viol === 1 ? '' : 's'}${G.passes ? ` · ${G.passes} good pass${G.passes === 1 ? '' : 'es'}` : ''}\n${emojiGrid()}\nCan you tell your ducks apart?`;
-    try { if (navigator.share) { await navigator.share({ title: 'Kayak Guys - Duck Hunting ID', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score copied. Paste it anywhere.', 'good'); } catch (e) { toast('Could not open sharing here', 'info'); }
+    const score = Math.max(0, G.score);
+    const url = `${PLAY_URL}share?hunt=${encodeURIComponent(G.hunt.id)}&score=${score}`;
+    const line1 = G.bust ? `Ticketed by the warden on ${G.hunt.name} 😬` : `I scored ${score} on ${G.hunt.name} in Duck Hunting ID 🦆`;
+    const line2 = `${legal}/${G.hunt.rules.bag} legal · ${viol} violation${viol === 1 ? '' : 's'}${G.passes ? ` · ${G.passes} good pass${G.passes === 1 ? '' : 'es'}` : ''}`;
+    const text = [line1, line2, emojiGrid(), 'Play now, free:'].filter(Boolean).join('\n');
+    try { if (navigator.share) { await navigator.share({ title: `I scored ${score} on ${G.hunt.name}`, text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score and link copied. Paste it anywhere.', 'good'); } catch (e) { toast('Could not open sharing here', 'info'); }
   }
 
   // ---------- input ----------
