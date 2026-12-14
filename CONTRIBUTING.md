@@ -52,8 +52,8 @@ lighter version too.
 
 ## Rules for every pull request
 
-- No new outside services, trackers or ads.
-- No code loaded from other websites. Put libraries in `js/vendor/` with their license.
+- No new outside services, trackers or ads. The only one is the Google Analytics tag in `index.html`.
+- No other code loaded from other websites. Put libraries in `js/vendor/` with their license.
 - No minified or obfuscated code except files in `js/vendor/`.
 - Don't add a build step or npm packages without asking first.
 - By contributing, you agree your code is released under the MIT license.

@@ -19,14 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-Not covered by this license
-
-The MIT license above covers the code. It does not cover the Kayak Guys name,
-logo and icons (images/logo.webp, icons/, favicon.ico) or the fonts in fonts/,
-which keep their own terms. If you publish your own copy of the game, replace
-the Kayak Guys branding with your own.
-
-three.js in js/vendor/ is MIT licensed by the three.js authors
-(see js/vendor/three.LICENSE).

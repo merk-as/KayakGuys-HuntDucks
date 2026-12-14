@@ -55,6 +55,19 @@ New hunts, scene improvements and species fixes are welcome. Read [CONTRIBUTING.
 Cloudflare Pages, deployed from the `main` branch with no build command and `/` as the output folder.
 Every pull request gets its own preview link, so changes can be played before they are merged.
 
+## Privacy
+
+The game has no accounts and no ads. Best scores and settings stay in your browser (local storage). Like
+kayakguys.com, the page uses Google Analytics to count visits, and links to Kayak Guys articles carry UTM tags
+so we can see which ones players read.
+
 ## License
 
-The code is MIT licensed. The Kayak Guys name, logo and icons are not. See [LICENSE](LICENSE).
+The code is [MIT licensed](LICENSE). Some files in this repo are not covered by the MIT license:
+
+- **Kayak Guys branding.** The Kayak Guys name, logo and icons (`images/logo.webp`, `icons/`, `favicon.ico`)
+  belong to Kayak Guys. If you publish your own copy of the game, replace them with your own.
+- **Fonts.** The files in `fonts/` are subsets of Anton, Inter and Fira Sans, under the SIL Open Font License
+  (see [fonts/OFL.txt](fonts/OFL.txt)).
+- **three.js** in `js/vendor/` is MIT licensed by the three.js authors (see
+  [js/vendor/three.LICENSE](js/vendor/three.LICENSE)).
