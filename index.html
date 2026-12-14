@@ -22,7 +22,7 @@
 <link rel="manifest" href="/icons/site.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hunt Ducks">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026121401">
 <!-- Google Analytics (same property as kayakguys.com) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-K1RR1RGC3S"></script>
 <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-K1RR1RGC3S');</script>
@@ -145,7 +145,7 @@
       <div class="stat" style="border:0"><span>Shots</span><b id="endShots"></b></div>
       <div class="grid-emoji" id="endGrid"></div>
     </div>
-    <div class="stack"><button id="bShare">Share your hunt</button><button class="ghost" id="bFacebook">Post to Facebook</button><div class="grid2"><button class="ghost" id="bAgain">Hunt again</button><button class="ghost" id="bHome">Menu</button></div></div>
+    <div class="stack"><button id="bShare">Share your hunt</button><a class="btn ghost" id="bFacebook" href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fhuntducks.kayakguys.com%2F" target="_blank" rel="noopener">Post to Facebook</a><div class="grid2"><button class="ghost" id="bAgain">Hunt again</button><button class="ghost" id="bHome">Menu</button></div></div>
     <div class="card" id="endBlind"><h3 class="head">From the blind</h3>
       <p><b id="fbHead">Real gear. Real hunts.</b><br><span id="fbBlurb">We hunt public water out of kayaks in Kansas.</span></p>
       <a class="btn" id="fbLink" href="https://kayakguys.com/" target="_blank" rel="noopener">Read more at kayakguys.com</a>
@@ -176,20 +176,21 @@
 <!-- three.js (MIT) is vendored in js/vendor so the game has no outside dependencies -->
 <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
 <!-- data: species, look-alikes, field guide pictures -->
-<script defer src="js/data/species.js"></script>
-<script defer src="js/data/confusion.js"></script>
-<script defer src="js/data/thumbs.js"></script>
-<script defer src="js/data/articles.js"></script>
+<!-- ?v= makes phones load fresh code after an update: change it (same value everywhere) whenever js/ or style.css changes. -->
+<script defer src="js/data/species.js?v=2026121401"></script>
+<script defer src="js/data/confusion.js?v=2026121401"></script>
+<script defer src="js/data/thumbs.js?v=2026121401"></script>
+<script defer src="js/data/articles.js?v=2026121401"></script>
 <!-- hunts: one file each, listed in menu order -->
-<script defer src="js/hunts/september-teal.js"></script>
-<script defer src="js/hunts/opening-morning.js"></script>
-<script defer src="js/hunts/big-water.js"></script>
+<script defer src="js/hunts/september-teal.js?v=2026121401"></script>
+<script defer src="js/hunts/opening-morning.js?v=2026121401"></script>
+<script defer src="js/hunts/big-water.js?v=2026121401"></script>
 <!-- core: duck models and the game itself -->
-<script defer src="js/core/d3engine.js"></script>
-<script defer src="js/core/d3renderer.js"></script>
-<script defer src="js/core/birds3d.js"></script>
+<script defer src="js/core/d3engine.js?v=2026121401"></script>
+<script defer src="js/core/d3renderer.js?v=2026121401"></script>
+<script defer src="js/core/birds3d.js?v=2026121401"></script>
 <!-- world: the 3D marsh -->
-<script type="module" src="js/world/world3d.js"></script>
-<script defer src="js/core/game.js"></script>
+<script type="module" src="js/world/world3d.js?v=2026121401"></script>
+<script defer src="js/core/game.js?v=2026121401"></script>
 </body>
 </html>
