@@ -7,7 +7,7 @@ request that stays in one area is much easier to review and merge.
 | Area | Folder | Good first change? |
 | --- | --- | --- |
 | Hunts | `js/hunts/` | Yes. A new hunt is one new file plus one line in `index.html` |
-| 3D scene | `js/world/world3d.js` | Yes, if you know three.js |
+| 3D scene | `js/world/world3d.js` (the river hunt's banks, timber and sandy bottom are in `js/world/river.js`) | Yes, if you know three.js |
 | Species data | `js/data/` | Corrections to field marks and colors |
 | Menus and styles | `index.html`, `style.css` | Small fixes |
 | Core game | `js/core/` | Talk to us first in an issue |
@@ -27,7 +27,7 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `id` | Short unique name, letters only. Best scores are saved under it, so don't change it later. |
 | `name`, `sub` | Title and one-line description on the hunt list. |
 | `sky` | `dawn`, `clear` or `overcast`. Sets the light and the marsh colors. |
-| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: how far off the bank is; `river`: a channel with banks on both sides that bends away; `field`: a flooded crop field), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
+| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: how far off the bank is; `river`: a shallow, sandy river bend with a steep cut bank on your right, a sandbar across the channel and cottonwood timber all round; `field`: a flooded crop field), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`, `willow`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
 | `eclipse` | `true` for early season: drakes look like hens. |
 | `mix` | Which species fly and how often. Numbers are relative weights. Species ids are in `js/data/species.js`. |
 | `rules.bag` | Total bag limit. |

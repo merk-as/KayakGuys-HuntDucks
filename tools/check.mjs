@@ -98,7 +98,7 @@ for (const h of HUNTS) {
   for (const k of ['name', 'sub', 'tip']) if (typeof h[k] !== 'string' || !h[k].trim()) err(`${where} needs "${k}" (text)`);
   if (!['dawn', 'clear', 'overcast'].includes(h.sky)) err(`${where}: sky must be dawn, clear or overcast`);
   if (h.scene != null) { // optional: the hunt's own marsh
-    const sc = h.scene, PLANTS = ['smartweed', 'sedge', 'millet', 'bulrush', 'cattail', 'stubble'];
+    const sc = h.scene, PLANTS = ['smartweed', 'sedge', 'millet', 'bulrush', 'cattail', 'stubble', 'willow'];
     if (typeof sc !== 'object') err(`${where}: scene must be an object`);
     else {
       if (sc.water != null && !['pond', 'marsh', 'big', 'river', 'field'].includes(sc.water)) err(`${where}: scene.water must be pond, marsh, big, river or field`);
