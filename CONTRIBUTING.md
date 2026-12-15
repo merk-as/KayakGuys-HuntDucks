@@ -27,7 +27,7 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `id` | Short unique name, letters only. Best scores are saved under it, so don't change it later. |
 | `name`, `sub` | Title and one-line description on the hunt list. |
 | `sky` | `dawn`, `clear` or `overcast`. Sets the light and the marsh colors. |
-| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: how far off the bank is), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is) and `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`). |
+| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: how far off the bank is; `river`: a channel with banks on both sides that bends away; `field`: a flooded crop field), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
 | `eclipse` | `true` for early season: drakes look like hens. |
 | `mix` | Which species fly and how often. Numbers are relative weights. Species ids are in `js/data/species.js`. |
 | `rules.bag` | Total bag limit. |
