@@ -1549,59 +1549,6 @@
     return out;
   }
 
-  // ---------------------------------------------------------------------
-  //  Painted decoys: flat paint blocks on a molded body, no feathers, a glass eye
-  //  pl.decoy.zone(x, d, th, c) -> [rgb, gloss]; c has C, smooth, mixc, eye, k (morph keys), nz
-  // ---------------------------------------------------------------------
-  function paintDecoyBody(M, pl) {
-    const P = D3.profile(M.body), W = Math.round(1024 * (D3.TEXK || 1)), Hh = Math.round(512 * (D3.TEXK || 1)), Sf = new D3.Surface(W, Hh);
-    const x0 = P.x0, x1 = P.x1, KU = W / (x1 - x0), seed = hashStr(M.id + pl.sex + 'decoy'), nz = makeNoise(seed), eye = eyeSpot(M, P);
-    const tmp = [0, 0, 0], c = { C: hex, smooth, mixc, lerp, clamp, eye, P, M, nz, k: M.k || {}, at: (x, th) => D3.secPoint(P, x, th, tmp) }; // at(): the unbent body point, for masks drawn in side view
-    const img = Sf.a.createImageData(W, Hh), D = img.data, mimg = Sf.m.createImageData(W, Hh), MD = mimg.data;
-    const eyeC = hex(pl.eye || '#1a1410'), eyeR = (M.eyeR || 0.4) * 1.05;
-    for (let py = 0; py < Hh; py++) {
-      const th = (py + 0.5) / Hh * TAU, d = th > Math.PI ? TAU - th : th;
-      for (let px = 0; px < W; px++) {
-        const x = x0 + (px + 0.5) / KU, i = (py * W + px) * 4;
-        const z = pl.decoy.zone(x, d, th, c);
-        let col = z[0], gl = z[1] == null ? 0.2 : z[1];
-        // brushed paint: a little low-frequency unevenness and faint strokes along the body (none on moulded plastic)
-        const v = pl.decoy.plastic ? 1 : 1 + (fbm(nz, x * 0.35, th * 1.3, 2) - 0.5) * 0.07 + (nz(x * 0.9, th * 26) - 0.5) * 0.025;
-        // glass eye with a catch-light
-        const ed = Math.hypot(x - eye.x, (d - eye.d) * eye.ar);
-        if (ed < eyeR + 0.05) {
-          const e = smooth(eyeR + 0.05, eyeR - 0.03, ed);
-          let ec = mixc(eyeC, [8, 6, 5], smooth(eyeR * 0.6, eyeR * 0.25, ed));
-          const hl = smooth(eyeR * 0.32, eyeR * 0.12, Math.hypot(x - eye.x - eyeR * 0.3, (d - eye.d + 0.06) * eye.ar));
-          ec = mixc(ec, [235, 235, 230], hl * 0.9);
-          col = mixc(col, ec, e); gl = lerp(gl, 0.9, e);
-        }
-        D[i] = clamp(col[0] * v, 0, 255); D[i + 1] = clamp(col[1] * v, 0, 255); D[i + 2] = clamp(col[2] * v, 0, 255); D[i + 3] = 255;
-        MD[i] = 0; MD[i + 1] = clamp(gl, 0, 1) * 255; MD[i + 2] = 0; MD[i + 3] = pl.decoy.plastic ? 128 : 128 + (nz(x * 3, th * 9) - 0.5) * 6;
-      }
-    }
-    Sf.a.putImageData(img, 0, 0); Sf.m.putImageData(mimg, 0, 0);
-    return Sf.finish(true);
-  }
-  // moulded plastic bill: flat colour along its length, an optional tip colour and nail, shiny
-  function plasticBill(b) {
-    const W = 64, Hh = 8, out = { w: W, h: Hh, alb: new Uint8Array(W * Hh * 4), mat: new Uint8Array(W * Hh * 4) };
-    const base = hex(b.base), tip = hex(b.tipBlack || b.tip || b.base), nail = hex(b.nail || b.tip || b.base), ring = b.ring ? hex(b.ring) : null;
-    for (let px = 0; px < W; px++) {
-      const u = (px + 0.5) / W;
-      let c = base;
-      if (ring && u > (b.ringU || 0.72) - 0.05 && u < (b.ringU || 0.72) + 0.02) c = ring;
-      else if (b.tipBlack && u > (b.ringU || 0.72) + 0.02) c = tip;
-      else if (u > 0.9) c = nail;
-      for (let py = 0; py < Hh; py++) {
-        const v = (py + 0.5) / Hh, i = (py * W + px) * 4;
-        // hen: a dark saddle across the top of the bill
-        const cc = b.saddle && u > 0.22 && u < 0.82 && (v < 0.2 || v > 0.8) ? hex(b.saddle) : c;
-        out.alb.set([cc[0], cc[1], cc[2], 255], i); out.mat.set([0, (b.gloss == null ? 0.55 : b.gloss) * 255, 0, 128], i);
-      }
-    }
-    return out;
-  }
   function solid(cc, gloss) {
     const W = 8, out = { w: W, h: W, alb: new Uint8Array(W * W * 4), mat: new Uint8Array(W * W * 4) }, h = hex(cc);
     for (let i = 0; i < W * W; i++) { out.alb.set([h[0], h[1], h[2], 255], i * 4); out.mat.set([0, gloss * 255, 40, 128], i * 4); }
@@ -1724,11 +1671,6 @@
     M.plumage = def.plumage;
     M.paint = function (sex) {
       const pl = Object.assign({ sex }, def.plumage[sex]), T = {}, tm = (k, f) => { const t = performance.now(); const r = f(); T[k] = Math.round(performance.now() - t); return r; };
-      if (pl.decoy) return { // decoys: painted body, no wings (never drawn), simple tail and bill
-        body: paintDecoyBody(M, pl), wingUp: solid('#777777', 0.2), wingDn: solid('#777777', 0.2),
-        tail: pl.decoy.plastic ? solid(pl.tailCol || '#151515', 0.5) : paintTail(M, pl), bill: pl.decoy.plastic ? plasticBill(pl.bill) : paintBill(M, pl), feet: solid('#555555', 0.2), black: solid('#111111', 0.5),
-        iriBody: [[0, 0, 0], [0, 0, 0]], iriWing: [[0, 0, 0], [0, 0, 0]],
-      };
       const out = {
         body: tm('body', () => paintBody(pl.bodyShape ? Object.assign(Object.create(M), { body: pl.bodyShape }) : M, pl)), wingUp: tm('wingUp', () => paintWing(M, pl, false)), wingDn: tm('wingDn', () => paintWing(M, pl, true)),
         tail: tm('tail', () => paintTail(M, pl)), bill: tm('bill', () => paintBill(M, pl)), feet: solid(pl.feet || '#cf6a2c', 0.25), black: solid('#111111', 0.5),
@@ -2696,239 +2638,621 @@
   })();
 })(window);
 
-/* Decoys: moulded plastic, not birds. Their own hull (not morphed from the mallard): a fat, rounded boat-like
- * body with a flat squared-off tail paddle, a thick neck held straight up, a big round head and a broad flat
- * bill. Painted in flat, shiny blocks of colour with hard edges and no feather detail.
- * Each is its own "species" (decoy_mallard, decoy_scaup, decoy_canvasback, decoy_redhead) so the game can
- * build and paint them like any model. Wings and the feather tail are never drawn. */
+
+
+
+/* Sculpted decoys: a real moulded shape, not a stretched tube.
+ * The decoy is modelled like a sculptor would block it out: a body, a full chest, a rump and an upswept
+ * tail, two folded wings lying on the back with the primaries crossing over the rump, a short neck, a
+ * head with cheeks, a long flat bill and a glass eye. Each part is a simple solid; they are blended
+ * together (smooth union) into one signed distance field, so the joints are soft where a real decoy is
+ * soft (chest into body) and crisp where it is moulded crisp (the edge of the folded wing).
+ * The mesh is extracted from that field (surface nets). The paint is baked into a texture atlas with
+ * three projections (body, head and neck, bill): every texel finds its point on the surface and is painted
+ * from that 3D point and the part it belongs to, so the paint follows the moulding the way it does on a
+ * real decoy. The paint also writes a height map (feather relief) and bakes in a little ambient occlusion.
+ * Both the mesh (main thread) and the paint (paint workers) are built from the same field. */
 (function (G) {
   'use strict';
-  const D3 = G.D3;
-  const STUB_WING = { ws: 1, cs: 1, hand: 1.07 };
+  const D3 = G.D3, U = D3.util, smooth = U.smooth, clamp = U.clamp, lerp = U.lerp, hex = U.hex, mixc = U.mixc;
+  const TAU = Math.PI * 2, DEG = Math.PI / 180;
+  const hashStr = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
-  // Shape matched to modern full-body mallard decoys (Avian-X, GHG, Dakota): a deep, chunky body that sits
-  // high on the water, a round chest, a tail that sweeps up at the back, a short thick neck and a long
-  // head with a sloping forehead and a long flat bill.
-  // stations [x, yc, half-width, top, bottom, squareness]; x from the tail tip to the face (cm)
-  const HULL = [
-    [-23.4, 5.6, 1.1, 0.35, 0.4, 2.6],    // tail tip, swept up
-    [-22.0, 4.7, 2.2, 0.65, 0.8, 2.8],
-    [-20.2, 3.5, 3.6, 1.3, 1.8, 2.8],
-    [-17.8, 2.3, 5.4, 2.7, 3.8, 2.6],     // rump
-    [-14.5, 1.4, 7.1, 4.2, 5.7, 2.5],
-    [-10.0, 1.0, 8.2, 5.1, 6.6, 2.45],
-    [-4.0, 0.9, 8.7, 5.5, 7.0, 2.45],
-    [2.0, 0.9, 8.7, 5.5, 7.0, 2.45],
-    [6.5, 1.0, 8.0, 5.3, 6.9, 2.4],
-    [9.5, 1.4, 6.6, 4.9, 6.4, 2.3],       // round chest
-    [11.6, 2.5, 4.6, 3.8, 4.6, 2.1],
-    [13.2, 3.2, 3.1, 2.8, 2.9, 2.0],      // neck
-    [15.6, 3.3, 2.7, 2.6, 2.6, 2.0],
-    [17.8, 3.3, 2.8, 2.7, 2.7, 2.0],
-    [19.6, 3.5, 3.0, 3.0, 2.8, 2.0],      // back of the head
-    [21.8, 3.8, 3.2, 3.5, 2.9, 2.0],      // crown
-    [24.2, 3.7, 3.0, 3.3, 2.7, 2.0],
-    [26.2, 3.3, 2.4, 2.6, 2.3, 2.0],      // face: the forehead slopes down into the bill
-    [27.6, 2.8, 1.7, 1.7, 1.7, 2.0],
-  ];
-  const K = { neckBase: 11.6, headStart: 18.6, headEnd: 27.6, billBase: 27.4, eyeX: 23.4, ring: 15.0 };
-  // long, flat bill that droops a little at the tip
-  const billRows = (L, Wd) => [
-    [27.3, 2.7, 1.6 * Wd, 1.25, 1.0, 2.6],
-    [27.3 + 1.8 * L, 2.42, 1.72 * Wd, 0.9, 0.6, 2.9],
-    [27.3 + 3.8 * L, 2.18, 1.72 * Wd, 0.62, 0.44, 3.0],
-    [27.3 + 5.4 * L, 2.0, 1.5 * Wd, 0.48, 0.36, 3.0],
-    [27.3 + 6.1 * L, 1.96, 1.05 * Wd, 0.36, 0.28, 2.6],
-  ];
-  // neck up, head level again: bend the finished mesh (D3.bendMesh)
-  const BEND = { a: 10.2, b: 13.4, c: 17.0, d: 20.2, up: 82, down: -82 };
+  // ---------- primitives ----------
+  // rotation: yaw about y, then pitch about z (nose up = +), then roll about the part's own x
+  function rotM(yaw, pitch, roll) {
+    const cy = Math.cos(yaw * DEG), sy = Math.sin(yaw * DEG), cp = Math.cos(pitch * DEG), sp = Math.sin(pitch * DEG), cr = Math.cos(roll * DEG), sr = Math.sin(roll * DEG);
+    // local -> world = Ry * Rz * Rx ; store world -> local (transpose)
+    const Ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]], Rz = [[cp, -sp, 0], [sp, cp, 0], [0, 0, 1]], Rx = [[1, 0, 0], [0, cr, -sr], [0, sr, cr]];
+    const mul = (A, B) => A.map((r, i) => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+    const L = mul(mul(Ry, Rz), Rx);
+    return [L[0][0], L[1][0], L[2][0], L[0][1], L[1][1], L[2][1], L[0][2], L[1][2], L[2][2]];
+  }
+  function Ell(c, r, yaw, pitch, roll) { return { t: 0, c, r, M: rotM(yaw || 0, pitch || 0, roll || 0) }; }
+  function Cone(a, b, ra, rb) { return { t: 1, a, b, ra, rb }; }
+  function toLocal(P, x, y, z, o) {
+    const dx = x - P.c[0], dy = y - P.c[1], dz = z - P.c[2], M = P.M;
+    o[0] = M[0] * dx + M[1] * dy + M[2] * dz; o[1] = M[3] * dx + M[4] * dy + M[5] * dz; o[2] = M[6] * dx + M[7] * dy + M[8] * dz; return o;
+  }
+  const L3 = [0, 0, 0];
+  function sdPrim(P, x, y, z) {
+    if (P.t === 0) {
+      const q = toLocal(P, x, y, z, L3), r = P.r;
+      const k0 = Math.hypot(q[0] / r[0], q[1] / r[1], q[2] / r[2]), k1 = Math.hypot(q[0] / (r[0] * r[0]), q[1] / (r[1] * r[1]), q[2] / (r[2] * r[2]));
+      return k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -Math.min(r[0], r[1], r[2]);
+    }
+    // round cone (capsule with two radii)
+    const a = P.a, b = P.b, bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = x - a[0], py = y - a[1], pz = z - a[2];
+    const L2 = bx * bx + by * by + bz * bz, t = clamp((px * bx + py * by + pz * bz) / L2, 0, 1);
+    return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - lerp(P.ra, P.rb, t);
+  }
+  const smin = (a, b, k) => { if (k <= 0) return Math.min(a, b); const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 
-  // scale a hull's head (bigger heads read better at a distance)
-  const withHead = (s) => HULL.map(r => r[0] >= 18 ? [r[0], r[1], r[2] * s, r[3] * s, r[4] * s, r[5]] : r.slice());
+  // ---------- the model: parts blended in order ----------
+  // part: { n: name, p: primitive, k: blend radius into what came before }
+  function Model(parts, opt) {
+    this.parts = parts; this.opt = opt || {};
+    this.dist = new Float64Array(parts.length);
+    // bounding spheres: a part far from the point can't change the blend, so it is skipped
+    this.bs = parts.map(pt => { const P = pt.p; if (P.t === 0) return [P.c[0], P.c[1], P.c[2], Math.max(P.r[0], P.r[1], P.r[2])];
+      return [(P.a[0] + P.b[0]) / 2, (P.a[1] + P.b[1]) / 2, (P.a[2] + P.b[2]) / 2, Math.hypot(P.b[0] - P.a[0], P.b[1] - P.a[1], P.b[2] - P.a[2]) / 2 + Math.max(P.ra, P.rb)]; });
+  }
+  // signed distance (mirror-symmetric about z = 0)
+  Model.prototype.d = function (x, y, z) {
+    z = Math.abs(z);
+    const P = this.parts; let d = 1e9;
+    for (let i = 0; i < P.length; i++) {
+      const b = this.bs[i], lb = Math.hypot(x - b[0], y - b[1], z - b[2]) - b[3];
+      if (i && lb - d > P[i].k + 0.5) { this.dist[i] = 1e9; continue; }
+      const di = sdPrim(P[i].p, x, y, z); this.dist[i] = di; d = i ? smin(d, di, P[i].k) : di;
+    }
+    return d;
+  };
+  // distance to the model without some parts (the body projection looks past the head and neck)
+  Model.prototype.dSkip = function (x, y, z, skip) {
+    z = Math.abs(z);
+    const P = this.parts; let d = 1e9, first = true;
+    for (let i = 0; i < P.length; i++) { if (skip.has(i)) continue; const di = sdPrim(P[i].p, x, y, z); d = first ? di : smin(d, di, P[i].k); first = false; }
+    return d;
+  };
+  // which part a surface point belongs to (smallest own distance), after a call to d()
+  Model.prototype.part = function () { let best = 0, bd = 1e9; for (let i = 0; i < this.dist.length; i++) if (this.dist[i] < bd) { bd = this.dist[i]; best = i; } return best; };
+  Model.prototype.grad = function (x, y, z, o) {
+    const e = 0.04; // tetrahedral differences: four samples instead of six
+    const a = this.d(x + e, y - e, z - e), b = this.d(x - e, y - e, z + e), c = this.d(x - e, y + e, z - e), d = this.d(x + e, y + e, z + e);
+    o[0] = a - b - c + d; o[1] = -a - b + c + d; o[2] = -a + b - c + d;
+    const l = Math.hypot(o[0], o[1], o[2]) || 1; o[0] /= l; o[1] /= l; o[2] /= l; return o;
+  };
+  // ambient occlusion from the field: how much solid sits just above the surface along the normal
+  Model.prototype.ao = function (x, y, z, n) {
+    let occ = 0, w = 1;
+    for (let i = 1; i <= 3; i++) { const h = 0.5 * i; occ += w * Math.max(0, h - this.d(x + n[0] * h, y + n[1] * h, z + n[2] * h)); w *= 0.6; }
+    return clamp(1 - occ * 0.55, 0, 1);
+  };
 
-  function define(id, opts, plumage) {
-    const pl = {};
-    for (const sex in plumage) pl[sex] = Object.assign({ decoy: { plastic: true, zone: plumage[sex].zone(K) } }, plumage[sex]);
-    D3.defineSpecies(id, {
-      sizeIn: 18, hz: 0, body: withHead(opts.head || 1.0), bill: billRows(opts.billL || 1, opts.billW || 1), k: K,
-      tailBase: [-20, 2.0], tailBaseW: 2.0, tailLen: 1.0, noTail: true, bend: BEND,
-      eyeX: K.eyeX, eyeH: 0.4, eyeR: 0.48, wing: STUB_WING, plumage: pl,
+  // ---------- charts: three projections packed side by side in one texture ----------
+  // body: cylinder around the x axis (u = x, v = angle, seam underneath in the water)
+  // head: sphere around the middle of the head and neck (u = latitude, v = longitude, seam at the back of the neck)
+  // bill: cylinder around the bill (u = along it, v = angle)
+  function makeCharts(o) {
+    const B = o.bodyAxis, Hc = o.headC, Bl = o.billAxis;
+    const bdir = [Math.cos(Bl.pitch * DEG), Math.sin(Bl.pitch * DEG), 0];
+    return {
+      U0: [0, 0.62, 0.9], U1: [0.62, 0.9, 1],
+      // point -> [chart, u (0..1 inside the chart), v (turns)]
+      body(x, y, z) { return [(x - B.x0) / (B.x1 - B.x0), Math.atan2(z, y - B.y) / TAU + 0.5]; },
+      head(x, y, z) { const dx = x - Hc[0], dy = y - Hc[1], dz = z - Hc[2], r = Math.hypot(dx, dy, dz) || 1e-6; return [Math.asin(clamp(dy / r, -1, 1)) / Math.PI + 0.5, Math.atan2(dz, dx) / TAU + 0.5]; },
+      bill(x, y, z) { const px = x - Bl.a[0], py = y - Bl.a[1], t = px * bdir[0] + py * bdir[1], ry = -px * bdir[1] + py * bdir[0]; return [t / Bl.len, Math.atan2(z, ry) / TAU + 0.5]; },
+      // chart (u, v) -> a ray to march along to find the surface: origin, direction, start, end
+      ray(ch, u, v, out) {
+        const a = (v - 0.5) * TAU;
+        if (ch === 0) { const x = lerp(B.x0, B.x1, u); out.o = [x, B.y, 0]; out.dir = [0, Math.cos(a), Math.sin(a)]; out.inside = false; out.r0 = 14; }
+        else if (ch === 1) { const lat = (u - 0.5) * Math.PI; out.o = Hc.slice(); out.dir = [Math.cos(lat) * Math.cos(a), Math.sin(lat), Math.cos(lat) * Math.sin(a)]; out.inside = true; out.r0 = 12; }
+        else { const t = u * Bl.len, cx = Bl.a[0] + bdir[0] * t, cy = Bl.a[1] + bdir[1] * t; out.o = [cx, cy, 0]; out.dir = [-bdir[1] * Math.cos(a), bdir[0] * Math.cos(a), Math.sin(a)]; out.inside = false; out.r0 = 4; }
+        return out;
+      },
+      bdir,
+    };
+  }
+  // find the surface along a chart ray. Outside-in rays return the outermost (visible) surface;
+  // inside-out rays (head chart) return the first exit from the middle of the head.
+  function hit(M, R) {
+    const o = R.o, d = R.dir;
+    if (!R.inside) {
+      let t = R.r0;
+      for (let i = 0; i < 80; i++) {
+        const x = o[0] + d[0] * t, y = o[1] + d[1] * t, z = o[2] + d[2] * t, s = R.skip ? M.dSkip(x, y, z, R.skip) : M.d(x, y, z);
+        if (s < 0.004) return [x, y, z];
+        t -= Math.max(s * 0.9, 0.01); if (t < 0) break;
+      }
+      return [o[0], o[1], o[2]];
+    }
+    let t = 0, prev = M.d(o[0], o[1], o[2]);
+    for (let i = 0; i < 200; i++) {
+      const tn = t + Math.max(Math.abs(prev) * 0.7, 0.02), x = o[0] + d[0] * tn, y = o[1] + d[1] * tn, z = o[2] + d[2] * tn, s = M.d(x, y, z);
+      if (s >= 0) { // bisect the crossing
+        let lo = t, hi = tn;
+        for (let k = 0; k < 6; k++) { const m = (lo + hi) / 2; if (M.d(o[0] + d[0] * m, o[1] + d[1] * m, o[2] + d[2] * m) < 0) lo = m; else hi = m; }
+        return [o[0] + d[0] * hi, o[1] + d[1] * hi, o[2] + d[2] * hi];
+      }
+      t = tn; prev = s; if (t > R.r0) break;
+    }
+    return [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+  }
+
+  // ---------- mesh: naive surface nets ----------
+  function buildMesh(S, h) {
+    const M = S.sculpt.model, CH = S.sculpt.charts, chartOf = S.sculpt.chartOf;
+    const bb = S.sculpt.bounds, x0 = bb[0], y0 = bb[1], z0 = 0;
+    const nx = Math.ceil((bb[3] - x0) / h) + 1, ny = Math.ceil((bb[4] - y0) / h) + 1, nzh = Math.ceil(bb[5] / h) + 1;
+    // grid is symmetric in z: sample z >= 0 only, mirror
+    const nz = nzh * 2 - 1, zOff = nzh - 1;
+    const F = new Float32Array(nx * ny * nz), id = (i, j, k) => (k * ny + j) * nx + i;
+    for (let k = 0; k < nzh; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const v = M.d(x0 + i * h, y0 + j * h, k * h);
+      F[id(i, j, zOff + k)] = v; F[id(i, j, zOff - k)] = v;
+    }
+    const P = (i, j, k) => [x0 + i * h, y0 + j * h, (k - zOff) * h];
+    const cell = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1), cid = (i, j, k) => (k * (ny - 1) + j) * (nx - 1) + i;
+    const vx = [], g = [0, 0, 0];
+    const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+    const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+    const cv = new Float32Array(8);
+    for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      let neg = 0;
+      for (let c = 0; c < 8; c++) { const q = corners[c]; cv[c] = F[id(i + q[0], j + q[1], k + q[2])]; if (cv[c] < 0) neg++; }
+      if (neg === 0 || neg === 8) continue;
+      let sx = 0, sy = 0, sz = 0, n = 0;
+      for (const [a, b] of edges) {
+        if ((cv[a] < 0) === (cv[b] < 0)) continue;
+        const t = cv[a] / (cv[a] - cv[b]), qa = corners[a], qb = corners[b];
+        sx += qa[0] + (qb[0] - qa[0]) * t; sy += qa[1] + (qb[1] - qa[1]) * t; sz += qa[2] + (qb[2] - qa[2]) * t; n++;
+      }
+      let p = [x0 + (i + sx / n) * h, y0 + (j + sy / n) * h, (k - zOff + sz / n) * h];
+      for (let it = 0; it < 3; it++) { const d = M.d(p[0], p[1], p[2]); M.grad(p[0], p[1], p[2], g); p = [p[0] - g[0] * d, p[1] - g[1] * d, p[2] - g[2] * d]; } // onto the surface
+      cell[cid(i, j, k)] = vx.length; vx.push(p);
+    }
+    // quads across every grid edge with a sign change
+    const tris = [];
+    const quad = (a, b, c, d, flip) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (flip) tris.push(a, c, b, a, d, c); else tris.push(a, b, c, a, c, d); };
+    for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { // x edges
+      const a = F[id(i, j, k)], b = F[id(i + 1, j, k)]; if ((a < 0) === (b < 0)) continue;
+      quad(cell[cid(i, j - 1, k - 1)], cell[cid(i, j, k - 1)], cell[cid(i, j, k)], cell[cid(i, j - 1, k)], a < 0);
+    }
+    for (let k = 1; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { // y edges
+      const a = F[id(i, j, k)], b = F[id(i, j + 1, k)]; if ((a < 0) === (b < 0)) continue;
+      quad(cell[cid(i - 1, j, k - 1)], cell[cid(i - 1, j, k)], cell[cid(i, j, k)], cell[cid(i, j, k - 1)], a < 0);
+    }
+    for (let k = 0; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { // z edges
+      const a = F[id(i, j, k)], b = F[id(i, j, k + 1)]; if ((a < 0) === (b < 0)) continue;
+      quad(cell[cid(i - 1, j - 1, k)], cell[cid(i, j - 1, k)], cell[cid(i, j, k)], cell[cid(i - 1, j, k)], a < 0);
+    }
+    // chart per triangle (by its centre), vertices duplicated per chart; the seam in v is unwrapped per triangle
+    const pos = [], nor = [], uv = [], idx = [], key = new Map();
+    const vChart = vx.map(p => chartOf(p[0], p[1], p[2]));
+    for (let t = 0; t < tris.length; t += 3) {
+      const a = tris[t], b = tris[t + 1], c = tris[t + 2];
+      const cx = (vx[a][0] + vx[b][0] + vx[c][0]) / 3, cy = (vx[a][1] + vx[b][1] + vx[c][1]) / 3, cz = (vx[a][2] + vx[b][2] + vx[c][2]) / 3;
+      const ch = chartOf(cx, cy, cz);
+      const fn = ch === 0 ? CH.body : ch === 1 ? CH.head : CH.bill;
+      const uvs = [a, b, c].map(v => fn(vx[v][0], vx[v][1], vx[v][2]));
+      const vmin = Math.min(uvs[0][1], uvs[1][1], uvs[2][1]), vmax = Math.max(uvs[0][1], uvs[1][1], uvs[2][1]);
+      const wrap = vmax - vmin > 0.5;
+      for (let q = 0; q < 3; q++) {
+        const v = [a, b, c][q], u = uvs[q], vv = wrap && u[1] < 0.5 ? u[1] + 1 : u[1];
+        const kk = v * 8 + ch * 2 + (wrap && u[1] < 0.5 ? 1 : 0);
+        let ix = key.get(kk);
+        if (ix == null) {
+          ix = pos.length / 3; key.set(kk, ix);
+          const p = vx[v]; pos.push(p[0], p[1], p[2]); M.grad(p[0], p[1], p[2], g); nor.push(g[0], g[1], g[2]);
+          uv.push(lerp(CH.U0[ch], CH.U1[ch], clamp(u[0], 0.002, 0.998)), vv);
+        }
+        idx.push(ix);
+      }
+    }
+    if (pos.length / 3 > 65535) throw new Error('decoy mesh too big: ' + pos.length / 3);
+    return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), idx: new Uint16Array(idx) };
+  }
+  D3.sculptMesh = buildMesh;
+
+  // ---------- paint bake ----------
+  function bakePaint(S, sex) {
+    const sc = S.sculpt, M = sc.model, CH = sc.charts, pl = S.plumage[sex];
+    const K = D3.TEXK || 1, W = Math.round(1024 * K), H = Math.round(512 * K);
+    const alb = new Uint8Array(W * H * 4), mat = new Uint8Array(W * H * 4);
+    const nz = U.makeNoise(hashStr(S.id + sex + 'sculpt')), R = {}, n = [0, 0, 0];
+    const ctx = { nz, smooth, mixc, lerp, clamp, C: hex, M, S };
+    for (let ch = 0; ch < 3; ch++) {
+      const px0 = Math.round(CH.U0[ch] * W), px1 = Math.round(CH.U1[ch] * W);
+      for (let py = 0; py < H; py++) {
+        const v = (py + 0.5) / H;
+        for (let px = px0; px < px1; px++) {
+          const u = (px + 0.5 - px0) / (px1 - px0);
+          CH.ray(ch, u, v, R); R.skip = ch === 0 ? sc.headIdx : null;
+          const p = hit(M, R);
+          M.d(p[0], p[1], p[2]); const part = sc.names[M.part()];
+          M.grad(p[0], p[1], p[2], n);
+          const r = pl.paint(p, n, part, ctx);   // { c: [r,g,b], gloss, h (0..1 relief), irid }
+          const ao = M.ao(p[0], p[1], p[2], n), k = 0.62 + 0.38 * ao;
+          const i = (py * W + px) * 4;
+          alb[i] = clamp(r.c[0] * k, 0, 255); alb[i + 1] = clamp(r.c[1] * k, 0, 255); alb[i + 2] = clamp(r.c[2] * k, 0, 255); alb[i + 3] = 255;
+          mat[i] = (r.irid || 0) * 255; mat[i + 1] = clamp(r.gloss == null ? 0.1 : r.gloss, 0, 1) * 255; mat[i + 2] = 0; mat[i + 3] = 128 + clamp(r.h || 0, -1, 1) * 60;
+        }
+      }
+    }
+    return { w: W, h: H, alb, mat };
+  }
+
+  D3.defineSculpt = function (id, def) {
+    const parts = def.parts, names = parts.map(p => p.n);
+    const model = new Model(parts), charts = makeCharts(def.charts);
+    const headParts = new Set(def.headParts), billParts = new Set(def.billParts);
+    const chartOf = (x, y, z) => { model.d(x, y, z); const n = names[model.part()]; return billParts.has(n) ? 2 : headParts.has(n) ? 1 : 0; };
+    const S = {
+      id, sculpt: { model, charts, names, chartOf, bounds: def.bounds, headIdx: new Set(names.map((n, i) => headParts.has(n) || billParts.has(n) ? i : -1).filter(i => i >= 0)) }, plumage: def.plumage, sizeIn: def.sizeIn || 18, modelLen: def.modelLen,
+      shoulder: [0, -50, 0], hip: [0, 0, 0], wingTex: { r0: 0, r1: 1 }, noTail: true, bump: def.bump || 0.05,
+      wingOutlines: () => [], body: null, bill: null,
+    };
+    S.paint = function (sex) {
+      // one baked texture is all a sculpted decoy uses (each array is sent from the paint worker once)
+      return { body: bakePaint(S, sex), iriBody: def.plumage[sex].iri || [[0, 0, 0], [0, 0, 0]], iriWing: [[0, 0, 0], [0, 0, 0]] };
+    };
+    D3.SPECIES[id] = S;
+    return S;
+  };
+})(window);
+
+/* Mallard decoys, sculpted. Proportions taken from full-body mallard decoys (product photos in the
+ * kayakguys.com decoy articles): seen from the side the chest is the front of the decoy, the head sits
+ * set back over the chest (its centre about a third of the way back from the chest front to the
+ * shoulder) and only the bill reaches past the chest. The neck is short and thick. The folded wings lie
+ * on the upper sides as raised panels, their tips cross over the rump, and the tail sweeps up.
+ * Units: cm. x forward, y up, z to the side. The game puts the waterline at y = -2.6. */
+(function (G) {
+  'use strict';
+  const D3 = G.D3, U = D3.util, smooth = U.smooth, clamp = U.clamp, lerp = U.lerp, hex = U.hex, mixc = U.mixc;
+  const E = (c, r, yaw, pitch, roll) => ({ t: 0, c, r, M: rot(yaw || 0, pitch || 0, roll || 0) });
+  const C2 = (a, b, ra, rb) => ({ t: 1, a, b, ra, rb });
+  const DEG = Math.PI / 180;
+  function rot(yaw, pitch, roll) {
+    const cy = Math.cos(yaw * DEG), sy = Math.sin(yaw * DEG), cp = Math.cos(pitch * DEG), sp = Math.sin(pitch * DEG), cr = Math.cos(roll * DEG), sr = Math.sin(roll * DEG);
+    const Ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]], Rz = [[cp, -sp, 0], [sp, cp, 0], [0, 0, 1]], Rx = [[1, 0, 0], [0, cr, -sr], [0, sr, cr]];
+    const mul = (A, B) => A.map((r) => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+    const L = mul(mul(Ry, Rz), Rx);
+    return [L[0][0], L[1][0], L[2][0], L[0][1], L[1][1], L[2][1], L[0][2], L[1][2], L[2][2]];
+  }
+  const local = (P, p) => { const dx = p[0] - P.c[0], dy = p[1] - P.c[1], dz = Math.abs(p[2]) - P.c[2], M = P.M; return [M[0] * dx + M[1] * dy + M[2] * dz, M[3] * dx + M[4] * dy + M[5] * dz, M[6] * dx + M[7] * dy + M[8] * dz]; };
+
+  const MALLARD = {
+    body: E([-5.4, 1.6, 0], [14.9, 5.7, 8.3], 0, 2),
+    chest: E([6.6, -0.3, 0], [7.0, 4.6, 6.7]),
+    rump: E([-14.6, 2.8, 0], [6.8, 3.6, 5.2], 0, 12),
+    tail: E([-20.6, 4.7, 0], [3.7, 0.65, 2.5], 0, 22),
+    wing: E([-4.6, 4.1, 5.0], [12.0, 2.4, 3.4], 5, -5, 24),
+    prim: E([-14.0, 5.1, 2.2], [4.8, 0.6, 1.8], 14, -8, 4),
+    neck: C2([6.0, 1.6, 0], [7.0, 9.0, 0], 3.1, 2.4),
+    head: E([7.9, 10.0, 0], [4.25, 2.7, 2.6], 0, 3),
+    cheek: E([9.0, 9.45, 0.8], [2.7, 2.1, 2.1], 0, -6),
+    bill: E([13.2, 8.9, 0], [3.8, 0.75, 1.5], 0, -11),
+    eye: E([9.4, 10.45, 2.25], [0.46, 0.46, 0.46]),
+  };
+  // a part's pitch is kept so the bill helpers can follow its slope
+  for (const k in MALLARD) if (MALLARD[k].t === 0) MALLARD[k].pitch = 0;
+  MALLARD.bill.pitch = -11;
+
+  function kit(P) {
+    // ---------- the shape ----------
+    const PARTS = [
+      { n: 'body', p: P.body, k: 0 }, { n: 'chest', p: P.chest, k: 4.0 }, { n: 'rump', p: P.rump, k: 3.0 }, { n: 'tail', p: P.tail, k: 1.6 },
+      { n: 'wing', p: P.wing, k: 0.7 }, { n: 'prim', p: P.prim, k: 0.5 }, { n: 'neck', p: P.neck, k: 2.2 }, { n: 'head', p: P.head, k: 1.4 },
+      { n: 'cheek', p: P.cheek, k: 1.0 }, { n: 'bill', p: P.bill, k: 0.7 }, { n: 'eye', p: P.eye, k: 0.12 },
+    ];
+    const EYE = P.eye.c;
+    const billTip = P.bill.c[0] + P.bill.r[0] * Math.cos(-P.bill.pitch * DEG);
+
+    // ---------- paint helpers ----------
+    // overlapping feathers in a (u, w) surface frame: u runs toward the head, rounded tips point back (-u).
+    // returns { edge: the pale fringe at the tip, core: the dark centre, h: relief (a shingle step at each tip) }
+    function feathers(c, u, w, L, Wd, seed) {
+      const row = Math.floor(w / Wd), off = (row & 1) * 0.5 + c.nz(row * 1.7 + seed, 0.3) * 0.25;
+      const cu = u / L + off, cell = Math.floor(cu), fx = cu - cell, ey = (w / Wd - row) * 2 - 1;
+      const r = c.nz(row * 3.1 + seed, cell * 1.9);
+      const t = fx - 0.22 * ey * ey - (r - 0.5) * 0.12;       // 0 at the rounded tip edge
+      const tt = ((t % 1) + 1) % 1;
+      return {
+        edge: smooth(0.1, 0.0, tt) + smooth(0.92, 1.0, tt),
+        core: smooth(0.18, 0.4, tt) * smooth(0.95, 0.65, tt) * smooth(0.95, 0.55, Math.abs(ey)),
+        h: smooth(0.0, 0.3, tt) * 0.8 + 0.2 * smooth(0.6, 1.0, tt), r,
+      };
+    }
+    // hen flank marks: dark V's (point toward the tail) inside each feather, rows that wander
+    function chevrons(c, x, v, L, H) {
+      v += (c.nz(x * 0.25, 3.3) - 0.5) * H * 0.8;
+      const row = Math.floor(v / H), off = (row & 1) * 0.5 + c.nz(row * 1.9, 0.5) * 0.3;
+      const cx = x / L + off, cell = Math.floor(cx), u = cx - cell, w = (v / H - row) * 2 - 1;
+      const r1 = c.nz(row * 7.1 + 3, cell * 3.7), r2 = c.nz(row * 2.3, cell * 5.9 + 11);
+      const tip = 0.18 + (r1 - 0.5) * 0.14, aw = Math.abs(w), arm = 0.55 + r2 * 0.2;
+      const d1 = Math.abs(u - (tip + arm * aw * aw * 0.6 + arm * aw * 0.4)), d2 = Math.abs(u - (tip + 0.34 + arm * aw * 0.7));
+      const lim = smooth(1.05, 0.8, aw), th1 = 0.13 + r2 * 0.05, th2 = 0.09 + r1 * 0.04;
+      const shaft = smooth(0.12, 0.05, aw) * smooth(tip + 0.1, tip + 0.2, u) * smooth(0.95, 0.75, u) * 0.6;
+      return { m: Math.max(smooth(th1, th1 * 0.5, d1), smooth(th2, th2 * 0.5, d2) * (0.4 + r1 * 0.6), shaft) * lim, edge: smooth(0.06, 0.0, u) + smooth(0.97, 1.0, u), h: smooth(0, 0.25, u) };
+    }
+    const dashes = (c, x, v, L, H) => {
+      const row = Math.floor(v / H), off = (row & 1) * 0.5, cx = x / L + off, cell = Math.floor(cx), u = cx - cell - 0.5, w = (v / H - row) - 0.5;
+      return smooth(0.26, 0.17, Math.hypot(u, w * 1.6)) * (0.6 + c.nz(row * 4.3, cell * 2.1 + 5) * 0.4);
+    };
+    // fine wavy grey lines (drake flanks and scapulars)
+    const vermic = (c, a, b) => smooth(0.55, 0.95, Math.sin(a * 9 + c.nz(a * 0.8, b * 0.9) * 6 + Math.sin(b * 4.5) * 1.5)) * (0.6 + 0.4 * c.nz(a * 2, b * 2));
+    // around-the-body coordinate: arc length (cm) from the top of the back
+    const around = p => Math.atan2(Math.abs(p[2]), p[1] - 1.5) * 7.2;
+    // the folded wing, in its own frame: u along it (front +), w around it (cm), a = angle (top +pi/2, out 0)
+    function wingUV(p, Pp) { const q = local(Pp, p); const a = Math.atan2(q[1], q[2]); return { u: q[0], a, w: a * 2.6, q }; }
+    const lum = (col, k) => col.map(v => v * k);
+
+    function eyePaint(p, col, gl, iris) {
+      const d = Math.hypot(p[0] - EYE[0], p[1] - EYE[1], Math.abs(p[2]) - EYE[2]);
+      if (d > 0.62) return null;
+      let e = mixc(iris || [58, 34, 16], [8, 6, 4], smooth(0.3, 0.14, d));            // brown glass, dark pupil
+      const hl = smooth(0.16, 0.05, Math.hypot(p[0] - EYE[0] - 0.13, p[1] - EYE[1] - 0.16));
+      e = mixc(e, [240, 240, 235], hl * 0.9);
+      const a = smooth(0.6, 0.5, d);
+      return { c: mixc(col, e, a), gloss: lerp(gl, 0.95, a), h: 0 };
+    }
+    // the bill: drake olive-yellow, hen orange with a dark saddle; a nail at the tip
+    function billPaint(c, p, base, nail, saddle) {
+      const x = p[0], y = p[1];
+      let col = hex(base);
+      const top = y > P.bill.c[1] - (x - P.bill.c[0]) * Math.tan(-P.bill.pitch * DEG) + 0.1;
+      if (saddle) col = mixc(col, hex(saddle), smooth(0.3, 0.42, c.nz(x * 0.9, Math.abs(p[2]) * 1.3) * 0.5 + 0.25 + 0.3 * smooth(1.3, 0.4, Math.abs(p[2]))) * (top ? 1 : 0) * smooth(10.0, 11.0, x) * smooth(15.8, 14.6, x));
+      col = mixc(col, hex(nail), smooth(billTip - 1.0, billTip - 0.7, x) * (top ? 1 : 0.4));
+      col = mixc(col, lum(col, 0.7), smooth(0.25, 0.0, Math.abs(y - (P.bill.c[1] - (x - P.bill.c[0]) * Math.tan(-P.bill.pitch * DEG))) ) * 0.5); // the mouth line
+      const nost = smooth(0.32, 0.18, Math.hypot(x - 11.6, (Math.abs(p[2]) - 0.55) * 1.4)) * (top ? 1 : 0); // nostril
+      col = mixc(col, lum(col, 0.45), nost);
+      return { c: col, gloss: 0.35, h: -nost * 0.6 };
+    }
+    // neck position from its base (0) to the head (1)
+    const neckT = p => { const a = P.neck.a, b = P.neck.b, bx = b[0] - a[0], by = b[1] - a[1]; return ((p[0] - a[0]) * bx + (p[1] - a[1]) * by) / (bx * bx + by * by); };
+
+    // ---------- drake ----------
+    function drake(p, n, part, c) {
+      const x = p[0], y = p[1], z = Math.abs(p[2]), C = hex;
+      let col, gl = 0.1, h = 0, irid = 0;
+      const greenHead = () => { // painted metallic green: darker at the back of the neck, lighter on the crown and cheek
+        let g = mixc(C('#123d1f'), C('#2a6a37'), smooth(5.1, 10.1, x) * 0.6 + smooth(7.5, 10.5, y) * 0.3 + (c.nz(x * 0.5, y * 0.5) - 0.5) * 0.2);
+        g = mixc(g, C('#0c2614'), smooth(6.1, 4.1, x) * 0.5);
+        return g;
+      };
+      if (part === 'bill') return billPaint(c, p, '#cfae3c', '#7a6728', null);
+      if (part === 'head' || part === 'cheek' || part === 'eye') { col = greenHead(); gl = 0.32; irid = 0.25; }
+      else if (part === 'neck') {
+        const t = y + (c.nz(z * 2, x) - 0.5) * 0.15 - (x - 6.6) * 0.25;   // ring slopes a little, lower at the front
+        col = mixc(mixc(C('#32201b'), C('#3f2620'), c.nz(x, y)), greenHead(), smooth(4.85, 4.95, t));
+        col = mixc(col, C('#e8e6df'), smooth(4.3, 4.4, t) * smooth(4.95, 4.85, t));          // the white ring
+        gl = t > 4.9 ? 0.32 : 0.14; irid = t > 4.9 ? 0.25 : 0;
+      } else if (part === 'chest' || (part === 'body' && x > 6.0 + 0.07 * (y - 1) * (y - 1))) {
+        const front = smooth(0.25, 0.6, Math.abs(n[0])), f0 = feathers(c, x * 1.2, around(p), 1.2, 0.85, 3), f1 = feathers(c, -y * 1.2 + 30, p[2] + 20, 1.2, 0.85, 3);
+        const f = { core: lerp(f0.core, f1.core, front), edge: lerp(f0.edge, f1.edge, front), h: lerp(f0.h, f1.h, front) };
+        col = mixc(C('#3f2620'), C('#2e1c18'), smooth(3, -3, y));
+        col = mixc(col, lum(col, 0.75), f.core * 0.35); col = mixc(col, lum(col, 1.25), f.edge * 0.25);
+        h = f.h * 0.25; gl = 0.14;
+      } else if (part === 'body') {
+        const s = around(p);
+        col = mixc(C('#bdbcb7'), C('#9a9994'), smooth(-0.5, -3.8, y));                             // pale grey flank, darker at the water
+        col = mixc(col, lum(col, 0.8), vermic(c, y * 2.2, x * 0.7) * 0.16);
+        col = mixc(col, C('#5e5246'), smooth(4.4, 5.6, y) * smooth(4.4, 3.0, z));                 // the back between the wings
+        const f = feathers(c, x, s, 2.3, 1.5, 7); h = f.h * 0.35; col = mixc(col, lum(col, 1.08), f.edge * 0.4);
+      } else if (part === 'rump') {
+        const blk = smooth(-14.2, -15.2, x + (y - 2) * 0.35);
+        col = mixc(mixc(C('#bdbcb7'), C('#9a9994'), smooth(-0.5, -3.8, y)), mixc(C('#151515'), C('#242322'), c.nz(x, y) * 0.5), blk);
+        col = mixc(col, lum(col, 0.8), vermic(c, y * 2.2, x * 0.7) * 0.16 * (1 - blk));
+        col = mixc(col, C('#e7e5df'), smooth(-13.7, -14.1, x + (y - 2) * 0.35) * smooth(-14.6, -14.2, x + (y - 2) * 0.35) * smooth(4.6, 3.6, y)); // white band in front of the black
+        gl = 0.12;
+      }
+      else if (part === 'tail') {
+        const q = local(P.tail, p);
+        col = mixc(C('#e4e2dc'), C('#a8a59e'), smooth(0.5, 1.6, Math.abs(q[2])) * 0.3 + smooth(-1, -3.5, q[0]) * 0.4);
+        col = mixc(col, C('#1a1a1a'), smooth(1.2, 2.4, q[0]) * smooth(0.0, 0.3, q[1]));          // black upper coverts at the base
+        const f = feathers(c, -Math.abs(q[2]) * 1.2, q[0], 0.9, 1.4, 11); col = mixc(col, lum(col, 0.85), f.edge * 0.4); h = f.h * 0.5;
+      } else if (part === 'wing' || part === 'prim') {
+        const wg = wingUV(p, part === 'wing' ? P.wing : P.prim), u = wg.u;
+        if (part === 'prim') {
+          col = mixc(C('#2c2621'), C('#3d342c'), c.nz(u, wg.w)); const f = feathers(c, u, wg.w, 4.5, 0.9, 13);
+          col = mixc(col, lum(col, 1.5), f.edge * 0.6); h = f.h;
+        } else {
+          // scapulars (front, pale grey-brown with fine lines) -> tertials (rear, long, dark brown with pale edges)
+          const rear = smooth(1.5, -3.5, u);
+          const fs = feathers(c, u, wg.w, 2.4, 1.3, 17), ft = feathers(c, u, wg.w, 5.8, 1.1, 19);
+          let a = mixc(C('#a08b73'), C('#6a5a4c'), smooth(0.9, -0.2, wg.a)); a = mixc(a, lum(a, 0.85), fs.core * 0.25); a = mixc(a, C('#bfae96'), fs.edge * 0.25);
+          let b = mixc(C('#57483c'), C('#2f2822'), ft.core * 0.5 + smooth(-4, -10, u) * 0.5); b = mixc(b, C('#9a8a76'), ft.edge * 0.5);
+          col = mixc(a, b, rear); h = lerp(fs.h * 0.7, ft.h, rear);
+          // speculum: blue with a white bar each side, along the lower rear edge of the wing
+          const sp = smooth(-10.5, -9.6, u) * smooth(-1.4, -2.4, u), aa = wg.a;
+          if (sp > 0) {
+            const band = smooth(-1.2, -1.1, aa) * smooth(-0.15, -0.25, aa), t = (aa + 1.15) / 0.95;
+            const blue = mixc(C('#2a3c96'), C('#4a2f8c'), smooth(0.3, 0.7, c.nz(u * 0.7, 2)) * 0.4);
+            col = mixc(col, mixc(C('#e9e8e3'), blue, smooth(0.12, 0.2, t) * smooth(0.88, 0.8, t)), band * sp); gl = lerp(gl, 0.3, band * sp);
+          }
+          col = mixc(col, lum(col, 0.65), smooth(-1.2, -1.45, wg.a) * 0.6);                    // shadowed lower lip
+        }
+      } else col = C('#888888');
+      const e = eyePaint(p, col, gl); if (e) return e;
+      return { c: col, gloss: gl, h, irid };
+    }
+
+    // ---------- hen ----------
+    function hen(p, n, part, c) {
+      const x = p[0], y = p[1], z = Math.abs(p[2]), C = hex;
+      let col, gl = 0.08, h = 0;
+      const headCol = () => { // buff face with fine dark streaks, dark crown, a dark line through the eye, pale cheek and throat
+        const toEye = Math.hypot(x - EYE[0], y - EYE[1]);
+        let hc = mixc(C('#9a7f62'), C('#6b533b'), smooth(0.5, 0.85, c.nz(x * 3.4, y * 9 + z * 3)) * 0.65);
+        hc = mixc(hc, C('#b39c80'), smooth(EYE[1] - 0.6, EYE[1] - 2.2, y) * smooth(7.1, 9.1, x) * 0.7);   // pale cheek and throat
+        hc = mixc(hc, C('#4a3627'), smooth(EYE[1] + 0.9, EYE[1] + 1.6, y + (x - 8.1) * 0.12));          // dark crown
+        const line = Math.abs((y - EYE[1]) - (x - EYE[0]) * 0.08);
+        hc = mixc(hc, C('#4a3627'), smooth(0.33, 0.18, line) * smooth(5.1, 7.1, x));
+        return hc;
+      };
+      if (part === 'bill') return billPaint(c, p, '#cc742f', '#2e2219', '#3b2c20');
+      if (part === 'head' || part === 'cheek' || part === 'eye') col = headCol();
+      else if (part === 'neck') {
+        const t = neckT(p);
+        const body = mixc(C('#7d634a'), C('#5c4632'), smooth(0.5, 0.85, c.nz(x * 3, y * 7)) * 0.8);
+        col = mixc(body, headCol(), smooth(0.4, 0.62, t));
+      } else if (part === 'body' || part === 'chest' || part === 'rump') {
+        const s = around(p);
+        col = mixc(C('#8a6b4b'), C('#9c7f5d'), smooth(1, -3.5, y));
+        const low = clamp(smooth(-0.4, -2.4, y) + (part === 'chest' ? 0.8 : 0), 0, 1);
+        // feathers flow back along the sides; on the chest and stern (facing forward/back) they flow down instead
+        const front = smooth(0.25, 0.6, Math.abs(n[0]));
+        const ch0 = chevrons(c, x, s, 2.1, 1.45), ch1 = chevrons(c, -y * 1.1 + 30, p[2] + 20, 2.1, 1.45);
+        const ch = { m: lerp(ch0.m, ch1.m, front), edge: lerp(ch0.edge, ch1.edge, front), h: lerp(ch0.h, ch1.h, front) };
+        const ds = lerp(dashes(c, x, s, 1.0, 0.75), dashes(c, -y * 1.1 + 30, p[2] + 20, 1.0, 0.75), front);
+        col = mixc(col, C('#26190f'), (ch.m * (1 - low) + ds * low * 0.85) * 0.95);
+        col = mixc(col, C('#a88d6d'), ch.edge * (1 - low) * 0.35);
+        h = ch.h * (1 - low) * 0.5;
+        if (part === 'rump') col = mixc(col, lum(col, 0.8), 0.4);
+      } else if (part === 'tail') {
+        const q = local(P.tail, p);
+        col = mixc(C('#8a7258'), C('#cbbb9f'), smooth(-0.5, -3, q[0]) * 0.8 + smooth(1.2, 2.4, Math.abs(q[2])) * 0.4);
+        const f = feathers(c, -Math.abs(q[2]) * 1.2, q[0], 0.9, 1.4, 11); col = mixc(col, C('#3a2a1e'), f.core * 0.5); h = f.h * 0.5;
+      } else if (part === 'wing' || part === 'prim') {
+        const wg = wingUV(p, part === 'wing' ? P.wing : P.prim), u = wg.u;
+        if (part === 'prim') { col = mixc(C('#3a2c22'), C('#4d3c2e'), c.nz(u, wg.w)); const f = feathers(c, u, wg.w, 4.5, 0.9, 13); col = mixc(col, C('#a98d6c'), f.edge * 0.7); h = f.h; }
+        else {
+          const f = feathers(c, u, wg.w, lerp(2.2, 4.8, smooth(2, -4, u)), 1.25, 23), ch = chevrons(c, u + 7, wg.w + 3, 2.0, 1.3);
+          col = mixc(C('#6b5039'), C('#4c3828'), smooth(0, -9, u) * 0.6 + f.core * 0.4);
+          col = mixc(col, C('#2c1e15'), ch.m * 0.75);
+          col = mixc(col, C('#b8996f'), f.edge * 0.75); h = f.h;
+          const sp = smooth(-10.5, -9.6, u) * smooth(-1.4, -2.4, u), aa = wg.a;
+          if (sp > 0) {
+            const band = smooth(-1.2, -1.1, aa) * smooth(-0.15, -0.25, aa), t = (aa + 1.15) / 0.95;
+            col = mixc(col, mixc(C('#e9e8e3'), C('#2b3d92'), smooth(0.12, 0.2, t) * smooth(0.88, 0.8, t)), band * sp); gl = lerp(gl, 0.3, band * sp);
+          }
+          col = mixc(col, lum(col, 0.65), smooth(-1.2, -1.45, wg.a) * 0.6);
+        }
+      } else col = C('#888888');
+      const e = eyePaint(p, col, gl); if (e) return e;
+      return { c: col, gloss: gl, h };
+    }
+
+    return { PARTS, EYE, billTip, drake, hen, local, feathers, chevrons, dashes, vermic, around, wingUV, lum, eyePaint, billPaint, P };
+  }
+  // build a decoy species from a shape (a copy of MALLARD with changes) and its two paint jobs
+  function shapeFrom(base, ch) {
+    const P = {};
+    for (const k in base) { const q = base[k]; P[k] = q.t === 0 ? Object.assign({}, q, { c: q.c.slice(), r: q.r.slice() }) : Object.assign({}, q, { a: q.a.slice(), b: q.b.slice() }); }
+    for (const k in ch || {}) { const v = ch[k]; P[k] = v.t != null ? Object.assign({ pitch: 0 }, v) : Object.assign(P[k], v); }
+    return P;
+  }
+  function define(id, P, paints, iri) {
+    const K = kit(P), b = P.bill, pitch = b.pitch || 0, bdir = [Math.cos(pitch * DEG), Math.sin(pitch * DEG)];
+    const tailTip = P.tail.c[0] - P.tail.r[0] * Math.cos(22 * DEG);
+    const billA = [b.c[0] - bdir[0] * (b.r[0] + 0.6), b.c[1] - bdir[1] * (b.r[0] + 0.6), 0];
+    const plumage = {};
+    for (const sex in paints) plumage[sex] = { paint: paints[sex](K), iri: iri && iri[sex] };
+    D3.defineSculpt(id, {
+      parts: K.PARTS, headParts: ['neck', 'head', 'cheek', 'eye'], billParts: ['bill'],
+      charts: { bodyAxis: { x0: -25.5, x1: 15.0, y: 1.5 }, headC: [P.neck.b[0], (P.neck.a[1] + P.neck.b[1]) / 2 + 1.3, 0], billAxis: { a: billA, pitch, len: 2 * b.r[0] + 1.4 } },
+      bounds: [-27, -7.5, -10, 22, 14.5, 10],
+      sizeIn: 18, modelLen: K.billTip - tailTip, bump: 0.06, plumage,
     });
-    const S = D3.SPECIES[id]; S.modelLen = 57; // tail tip to bill tip, before the neck is bent up
   }
 
-  // hard-edged colour blocks (paint masks on a moulded body)
-  const step = (smooth, e, x) => smooth(e - 0.06, e + 0.06, x);
-  const box = (smooth, a, b, x, s) => smooth(a - s, a + s, x) * (1 - smooth(b - s, b + s, x));
-  // feathers: rows of overlapping feathers, rounded end toward the tail. Returns { core, edge } (0..1).
-  function feathers(c, x, d, size) {
-    const fl = size || 1.7, fw = fl * 0.72, v = d * 6.2; // d is an angle; about 6 in of girth per radian
-    const row = Math.floor(v / fw), off = (row & 1) * 0.5 * fl;
-    const cell = Math.floor((x + off) / fl), jit = (c.nz(row * 3.1, cell * 1.7) - 0.5) * 0.35, vary = c.nz(row * 5.3 + 2, cell * 2.9 + 7);
-    const fx = (((x + off) / fl) % 1 + 1) % 1, fy = v / fw - row;
-    const ex = (fx - 0.62 - jit) / 0.62, ey = (fy - 0.5) / 0.5, t = Math.hypot(ex, ey), back = c.smooth(0.25, -0.35, ex);
-    const sm = c.smooth, streak = c.nz(x * 0.6, d * 30);
-    return { core: (1 - sm(0.45, 0.9, t)) * (0.3 + 0.7 * vary) * (0.7 + 0.5 * streak), edge: sm(0.78, 0.88, t) * (1 - sm(0.94, 1.04, t)) * back * (0.25 + 0.75 * vary) };
-  }
-  // Hen decoy paint: each body feather is moulded and painted as a dark brown "V" (two nested chevrons
-  // pointing at the head) on a tan base. u along the body, v around it; L, H = feather length and height.
-  function chevrons(c, x, v, L, H) {
-    // rows wander a little so the pattern never looks like a grid
-    v += (c.nz(x * 0.25, 3.3) - 0.5) * H * 0.8;
-    const row = Math.floor(v / H), off = (row & 1) * 0.5 + c.nz(row * 1.9, 0.5) * 0.3;
-    const cx = x / L + off, cell = Math.floor(cx), u = cx - cell, w = (v / H - row) * 2 - 1;
-    const r1 = c.nz(row * 7.1 + 3, cell * 3.7), r2 = c.nz(row * 2.3, cell * 5.9 + 11);
-    // V with its point toward the tail (u = 0 is the rear of the cell); arms run forward into the next cell
-    const tip = 0.18 + (r1 - 0.5) * 0.14, aw = Math.abs(w), arm = 0.55 + r2 * 0.2;
-    const d1 = Math.abs(u - (tip + arm * aw * aw * 0.6 + arm * aw * 0.4)), d2 = Math.abs(u - (tip + 0.34 + arm * aw * 0.7));
-    const lim = c.smooth(1.05, 0.8, aw), th1 = 0.1 + r2 * 0.05, th2 = 0.07 + r1 * 0.04;
-    const shaft = c.smooth(0.12, 0.05, aw) * c.smooth(tip + 0.1, tip + 0.2, u) * c.smooth(0.95, 0.75, u) * 0.6; // dark shaft streak
-    return Math.max(c.smooth(th1, th1 * 0.5, d1), c.smooth(th2, th2 * 0.5, d2) * (0.4 + r1 * 0.6), shaft) * lim;
-  }
-  // small dark dashes (lower flanks and chest of the hen)
-  function dashes(c, x, v, L, H) {
-    const row = Math.floor(v / H), off = (row & 1) * 0.5, cx = x / L + off, cell = Math.floor(cx), u = cx - cell - 0.5, w = (v / H - row) - 0.5;
-    const r = c.nz(row * 4.3, cell * 2.1 + 5);
-    return c.smooth(0.26, 0.18, Math.hypot(u * 1.0, w * 1.6)) * (0.6 + r * 0.4);
-  }
-  // vermiculation: thin wavy dark lines across the sides
-  function vermic(c, x, d) {
-    const w = Math.sin(x * 5.2 + c.nz(x * 0.7, d * 5) * 7 + Math.sin(d * 23) * 1.4);
-    return c.smooth(0.72, 0.95, w) * (0.75 + c.nz(x * 2, d * 9) * 0.5);
-  }
-  // small, slow unevenness in the paint so big colour blocks don't look like flat plastic
-  const mottle = (c, x, d, col, k) => col.map(v => v * (1 + (c.nz(x * 0.45 + 9, d * 3.1) - 0.5) * (k || 0.12)));
+  define('decoy_mallard', MALLARD, { drake: K => K.drake, hen: K => K.hen }, { drake: [[0.05, 0.42, 0.16], [0.12, 0.16, 0.38]] });
 
-  // The folded wing, seen from the side: a long panel over the upper body from the shoulder back over the
-  // rump. wingLow(x) is the height of its lower edge. Returns 0..1 coverage.
-  function wingLow(x, sm) { return 1.9 + 2.0 * sm(-1.5, 8.0, x) + 0.8 * sm(-9, -17, x); }
-  function wingMask(c, x, y, d) {
-    const sm = c.smooth, low = wingLow(x, sm);
-    return sm(low - 0.12, low + 0.12, y) * sm(8.0, 6.6, x) * sm(-18.6, -17.4, x) * (d < 1.9 ? 1 : 0);
-  }
-  // the wing is moulded proud of the body: a soft shadow under its edge and a lighter lip along it
-  function wingRelief(c, x, y, d, col) {
-    const sm = c.smooth, low = wingLow(x, sm), along = sm(8.0, 6.6, x) * sm(-18.6, -17.4, x) * (d < 1.9 ? 1 : 0);
-    const sh = sm(low - 0.7, low - 0.05, y) * sm(low + 0.02, low - 0.08, y), lip = sm(low - 0.02, low + 0.1, y) * sm(low + 0.4, low + 0.15, y);
-    return c.mixc(c.mixc(col, col.map(v => v * 0.62), sh * along * 0.85), col.map(v => Math.min(255, v * 1.25 + 8)), lip * along * 0.6);
-  }
-  // blue speculum with white bars, peeking out under the rear of the folded wing
-  function speculum(c, x, y, col) {
-    const sm = c.smooth, low = wingLow(x, sm), C = c.C, along = sm(-12.6, -12.0, x) * sm(-6.6, -7.4, x);
-    const inBand = sm(low - 1.35, low - 1.2, y) * sm(low + 0.05, low - 0.05, y) * along;
-    if (inBand <= 0) return col;
-    const t = (low - y) / 1.3; // 0 at the wing edge, 1 at the bottom of the band
-    const bar = sm(0.12, 0.2, t) * sm(0.84, 0.76, t);
-    return c.mixc(col, c.mixc(C('#d8d6d0'), C('#1e2f7a'), bar), inBand);
-  }
-
-  // ---------------- mallard ----------------
-  define('decoy_mallard', { head: 1.0 }, {
-    drake: {
-      eye: '#1a120c',
-      zone: k => (x, d, th, c) => {
-        const { smooth, mixc, C } = c, y = c.at(x, th)[1];
-        let col = mixc(C('#acaca8'), C('#8e8d89'), smooth(-1, -4, y)), gl = 0.08;           // pale grey flanks, a touch darker low down
-        col = mixc(col, mixc(col, C('#6d6c68'), 0.5), vermic(c, x * 1.6, d * 1.6) * 0.16);              // fine wavy lines on the sides
-        // folded wing: tan-grey at the shoulder, dark brown at the long tertials and primaries over the rump
-        const wm = wingMask(c, x, y, d);
-        if (wm > 0) {
-          let w = mixc(C('#7a6856'), C('#4c3f34'), smooth(1, -9, x));
-          w = mixc(w, C('#2e2823'), smooth(-6, -13, x) * smooth(3.2, 4.6, y + (x + 13) * 0.08));   // dark primaries on top at the rear
-          // long tertial and scapular feathers lying along the body: thin pale edges, darker centres
-          const lv = y * 1.6 + (x - 8) * 0.07, li = Math.floor(lv), lf = lv - li, lr = c.nz(li * 3.7, 1.1);
-          w = mixc(w, mixc(w, C('#2e2620'), 0.35), smooth(0.35, 0.6, lf) * smooth(1, 0.8, lf) * (0.4 + 0.6 * lr) * smooth(7, 4, x) * smooth(0.55, 0.9, d) * 0.7);
-          w = mixc(w, mixc(w, C('#c9b8a0'), 0.6), smooth(0.9, 0.97, lf) * smooth(7, 4, x) * smooth(0.55, 0.9, d) * 0.5);
-          w = mixc(w, C('#8f7e6a'), smooth(1.5, 5.5, x) * smooth(3.6, 5.0, y) * 0.45);              // pale scapulars
-          col = mixc(col, w, wm);
-        }
-        col = wingRelief(c, x, y, d, col);
-        col = mixc(col, C('#4b4036'), smooth(0.4, 0.15, d) * smooth(-17, -15, x) * smooth(6, 3, x) * 0.6); // dark line down the back between the wings
-        col = speculum(c, x, y, col);
-        // chest: dark purple-brown, from the ring down to a rounded edge at the front of the flank
-        const chestX = 7.0 + 0.09 * (y - 1.5) * (y - 1.5);                                 // rounded front edge, the wing tucks under it
-        const ch = smooth(chestX - 0.12, chestX + 0.12, x);
-        col = mixc(col, mixc(C('#3f2620'), C('#2e1d1a'), smooth(4, -3, y)), ch); gl = c.lerp(gl, 0.2, ch);
-        col = mixc(col, C('#3f2620'), step(smooth, 9.5, x) * (1 - step(smooth, k.ring - 0.35, x)));
-        col = mixc(col, C('#ecebe6'), box(smooth, k.ring - 0.35, k.ring + 0.25, x, 0.05));      // white neck ring
-        // green head: a little lighter and glossier on the crown and cheek, darker at the back of the neck
-        const head = step(smooth, k.ring + 0.25, x);
-        const g = mixc(mixc(C('#154824'), C('#2b6e38'), smooth(19, 23, x) * 0.7 + c.nz(x * 0.6, d * 2.2) * 0.3), C('#0e2d17'), smooth(1.6, 2.6, d) * 0.6);
-        col = mixc(col, g, head); gl = c.lerp(gl, 0.32, head);
-        // black rump and the white tail
-        const rump = smooth(-15.2, -15.8, x - (y - 2) * 0.25);
-        col = mixc(col, C('#e6e4de'), box(smooth, -15.8, -15.2, x - (y - 2) * 0.25, 0.08) * (1 - wm) * smooth(3.5, 2.5, y)); // white band between flank and rump
-        col = mixc(col, C('#151515'), rump * (1 - wm * smooth(-17.5, -16.5, x)));
-        col = mixc(col, mixc(C('#dcdad4'), C('#b5b2ab'), smooth(-23, -21.5, x)), smooth(-20.6, -21.2, x) * smooth(0.35, 0.6, d)); // white tail under black coverts
-        return [col, gl];
-      },
-      bill: { base: '#d3b13d', nail: '#7d6a2a', gloss: 0.5 },
-    },
-    hen: {
-      eye: '#1a120c',
-      zone: k => (x, d, th, c) => {
-        const { smooth, mixc, C } = c, y = c.at(x, th)[1], v = d * 6.2;
-        let col = mixc(C('#735a44'), C('#867059'), smooth(1, -4, y)), gl = 0.08;             // tan-brown, paler low on the flanks
-        const body = 1 - step(smooth, k.ring - 0.8, x);
-        // flank and back feathers: bold dark chevrons, small dashes low on the sides and the chest
-        const low = smooth(-0.6, -2.4, y) + smooth(7.0, 9.5, x) * 0.8;
-        const chev = chevrons(c, x, v, 2.2, 1.45), dash = dashes(c, x, v, 1.0, 0.75);
-        col = mixc(col, C('#2a1c14'), (chev * (1 - Math.min(1, low)) + dash * Math.min(1, low) * 0.85) * 0.92 * body);
-        // folded wing: darker, with long feathers edged in buff and the same chevrons
-        const wm = wingMask(c, x, y, d);
-        if (wm > 0) {
-          let w = mixc(C('#6e5038'), C('#4f3827'), smooth(-2, -12, x));
-          const ch2 = chevrons(c, x + 0.7, v + 0.4, 2.6, 1.6);
-                    w = mixc(w, C('#2e2016'), ch2 * 0.9);
-          col = mixc(col, w, wm);
-        }
-        col = wingRelief(c, x, y, d, col);
-        col = speculum(c, x, y, col);
-        col = mixc(col, C('#c9b897'), smooth(-20.6, -21.6, x) * 0.8);                                   // pale buff tail edge
-        // head: buff-brown with fine streaks, dark crown, dark line through the eye, paler cheek and throat
-        const head = step(smooth, k.ring - 0.8, x);
-        let hc = mixc(C('#8e7458'), C('#64503a'), smooth(0.55, 0.85, c.nz(x * 3.2, d * 16)) * 0.6);
-        hc = mixc(hc, C('#a68e72'), smooth(1.4, 2.2, d) * smooth(19, 22, x));                     // paler cheek and throat
-        hc = mixc(hc, C('#4b3524'), (1 - smooth(c.eye.d - 0.38, c.eye.d - 0.24, d)) * smooth(18, 20, x)); // dark crown
-        hc = mixc(hc, C('#4b3524'), box(smooth, c.eye.d - 0.07, c.eye.d + 0.07, d, 0.02) * smooth(20.5, 21.5, x)); // eye line
-        col = mixc(col, hc, head);
-        return [col, gl];
-      },
-      bill: { base: '#cf7630', nail: '#2b2118', saddle: '#3b2c20', gloss: 0.5 },
-    },
+  // ---------------- divers ----------------
+  // Diving duck decoys ride lower, with a shorter tail held low, a rounder head and their own bills.
+  const DIVER = shapeFrom(MALLARD, {
+    tail: { c: [-20.2, 3.6, 0], r: [3.2, 0.6, 2.4] },
+    rump: { c: [-14.4, 2.4, 0] },
+    prim: { c: [-13.8, 4.8, 2.2] },
+  });
+  const SCAUP = shapeFrom(DIVER, {
+    head: E([7.9, 10.1, 0], [4.1, 3.1, 2.75], 0, 6), cheek: E([8.9, 9.4, 0.8], [2.8, 2.3, 2.2], 0, -6),
+    bill: Object.assign(E([12.7, 8.85, 0], [3.3, 0.72, 1.75], 0, -9), { pitch: -9 }),
+  });
+  const REDHEAD = shapeFrom(DIVER, {
+    head: E([7.8, 10.3, 0], [3.9, 3.25, 2.75], 0, 8), cheek: E([8.8, 9.5, 0.8], [2.7, 2.3, 2.2], 0, -6),
+    bill: Object.assign(E([12.6, 8.9, 0], [3.3, 0.72, 1.5], 0, -10), { pitch: -10 }),
+  });
+  // canvasback: the long wedge head, forehead running straight down into a long black bill
+  const CANVAS = shapeFrom(DIVER, {
+    head: E([8.2, 9.8, 0], [4.7, 2.7, 2.5], 0, -12), cheek: E([9.6, 9.0, 0.7], [2.9, 1.9, 2.0], 0, -16),
+    bill: Object.assign(E([14.0, 8.05, 0], [4.0, 0.7, 1.15], 0, -22), { pitch: -22 }),
   });
 
-  // ---------------- divers: dark chest and stern, light sides ----------------
-  const diverDrake = (body, back, head, headGloss) => k => (x, d, th, c) => {
-    const { smooth, mixc, C } = c;
-    let col = C(body), gl = 0.18;
-    col = mixc(col, C(back), 1 - step(smooth, 0.8, d));
-    col = mixc(col, mixc(col, [70, 70, 68], 0.6), vermic(c, x, d) * (0.25 + 0.45 * (1 - step(smooth, 1.0, d)))); // vermiculated back and sides
-    col = mixc(col, C('#141414'), step(smooth, 8.2 + 0.5 * Math.cos(d), x));              // black chest
-    const h = step(smooth, k.ring - 0.6, x); col = mixc(col, mottle(c, x, d, C(head), 0.25), h); gl = c.lerp(gl, 0.1 + (headGloss || 0.15) * 0.4, h);
-    col = mixc(col, C('#141414'), 1 - step(smooth, -14.4, x));                              // black stern and paddle
-    return [col, gl];
+  // diver drake: coloured head, black chest and stern, pale vermiculated sides and back
+  const diverDrake = o => K => (p, n, part, c) => {
+    const x = p[0], y = p[1], z = Math.abs(p[2]), C = hex, P = K.P;
+    let col, gl = 0.1, h = 0, irid = 0;
+    const headCol = () => mixc(mixc(C(o.head), C(o.head2 || o.head), smooth(6, 10, x) * 0.5 + (c.nz(x * 0.5, y * 0.5) - 0.5) * 0.3), lum(C(o.head), 0.7), smooth(6.0, 4.0, x) * 0.4);
+    const lum = K.lum;
+    if (part === 'bill') {
+      const by = P.bill.c[1] - (x - P.bill.c[0]) * Math.tan(-P.bill.pitch * DEG), top = y > by + 0.05;
+      let bc = C(o.bill);
+      if (o.ring) bc = mixc(bc, C('#e8e6e0'), smooth(K.billTip - 1.6, K.billTip - 1.45, x) * smooth(K.billTip - 1.05, K.billTip - 1.2, x));
+      bc = mixc(bc, C(o.nail), smooth(K.billTip - (o.ring ? 1.05 : 0.9), K.billTip - (o.ring ? 0.95 : 0.7), x) * (o.ring || top ? 1 : 0.5));
+      return { c: bc, gloss: 0.35, h: 0 };
+    }
+    if (part === 'head' || part === 'cheek' || part === 'eye') { col = headCol(); gl = 0.3; irid = o.iri ? 0.3 : 0; }
+    else if (part === 'neck') { const t = y - (x - 6.6) * 0.25; col = mixc(C('#141414'), headCol(), smooth(4.7, 4.9, t)); gl = 0.2; irid = o.iri && t > 4.8 ? 0.3 : 0; }
+    else if (part === 'chest' || (part === 'body' && x > 6.0 + 0.07 * (y - 1) * (y - 1))) { col = mixc(C('#161616'), C('#232120'), c.nz(x, y) * 0.5); gl = 0.14; }
+    else if (part === 'body') {
+      col = mixc(C(o.flank), lum(C(o.flank), 0.85), smooth(-0.5, -3.8, y));
+      col = mixc(col, lum(col, 0.62), K.vermic(c, y * 2.2, x * 0.7) * (o.vermFlank || 0.12));
+      col = mixc(col, C(o.back), smooth(4.4, 5.6, y) * smooth(4.4, 3.0, z));
+    } else if (part === 'rump' || part === 'tail') {
+      const blk = part === 'tail' ? 1 : smooth(-13.6, -14.6, x + (y - 2) * 0.35);
+      col = mixc(mixc(C(o.flank), lum(C(o.flank), 0.85), smooth(-0.5, -3.8, y)), mixc(C('#151515'), C('#242322'), c.nz(x, y) * 0.5), blk); gl = 0.12;
+    } else if (part === 'wing' || part === 'prim') {
+      const wg = K.wingUV(p, part === 'wing' ? P.wing : P.prim), u = wg.u;
+      if (part === 'prim') { col = mixc(C('#2c2a28'), C('#3d3a37'), c.nz(u, wg.w)); const f = K.feathers(c, u, wg.w, 4.5, 0.9, 13); col = mixc(col, lum(col, 1.5), f.edge * 0.5); h = f.h; }
+      else {
+        const f = K.feathers(c, u, wg.w, lerp(2.4, 5.6, smooth(1.5, -3.5, u)), 1.2, 17);
+        col = mixc(C(o.back), lum(C(o.back), 0.55), smooth(-2, -10, u) * 0.7);
+        col = mixc(col, lum(col, 0.6), K.vermic(c, u * 1.6, wg.w * 1.2) * 0.45);
+        col = mixc(col, lum(col, 1.2), f.edge * 0.35); h = f.h * 0.8;
+        col = mixc(col, lum(col, 0.65), smooth(-1.2, -1.45, wg.a) * 0.6);
+      }
+    } else col = C('#888888');
+    const e = K.eyePaint(p, col, gl, C(o.eye)); if (e) return e;
+    return { c: col, gloss: gl, h, irid };
   };
-  const diverHen = (body, back, head, face) => k => (x, d, th, c) => {
-    const { smooth, mixc, C } = c;
-    let col = mottle(c, x, d, C(body)), gl = 0.16;
-    col = mixc(col, C(back), 1 - step(smooth, 0.8, d));
-    { const f = feathers(c, x, d, 1.6), b = 1 - step(smooth, k.ring - 0.6, x);           // soft feather edges
-      col = mixc(col, mixc(col, [40, 30, 24], 0.5), f.core * 0.4 * b); col = mixc(col, mixc(col, [220, 205, 180], 0.35), f.edge * 0.5 * b); }
-    const h = step(smooth, k.ring - 0.6, x); col = mixc(col, C(head), h);
-    if (face) col = mixc(col, C(face), step(smooth, k.billBase - 0.9, x) * box(smooth, 0.9, 2.3, d, 0.04));
-    return [col, gl];
+  // diver hen: plain brown, darker back and head, pale flanks; scaup hens have a white face patch at the bill
+  const diverHen = o => K => (p, n, part, c) => {
+    const x = p[0], y = p[1], z = Math.abs(p[2]), C = hex, P = K.P, lum = K.lum;
+    let col, gl = 0.08, h = 0;
+    if (part === 'bill') return { c: mixc(C(o.bill), C(o.nail), smooth(K.billTip - 0.9, K.billTip - 0.7, x)), gloss: 0.3, h: 0 };
+    if (part === 'head' || part === 'cheek' || part === 'eye' || part === 'neck') {
+      col = mixc(C(o.head), lum(C(o.head), 0.85), smooth(0.5, 0.85, c.nz(x * 3, y * 8)) * 0.5);
+      if (o.face) col = mixc(col, C(o.face), smooth(2.0, 1.5, Math.hypot(x - (P.bill.c[0] - P.bill.r[0] - 0.2), (y - P.bill.c[1]) * 0.8)));
+      if (part === 'neck') col = mixc(C(o.body), col, smooth(4.5, 6.0, y));
+    } else if (part === 'wing' || part === 'prim') {
+      const wg = K.wingUV(p, part === 'wing' ? P.wing : P.prim), f = K.feathers(c, wg.u, wg.w, part === 'prim' ? 4.5 : lerp(2.4, 5.6, smooth(1.5, -3.5, wg.u)), 1.2, 23);
+      col = mixc(C(o.back), lum(C(o.back), 0.7), f.core * 0.4 + smooth(-2, -10, wg.u) * 0.4); col = mixc(col, lum(C(o.body), 1.15), f.edge * 0.5); h = f.h;
+      col = mixc(col, lum(col, 0.65), smooth(-1.2, -1.45, wg.a) * 0.6);
+    } else {
+      const s = K.around(p), front = smooth(0.25, 0.6, Math.abs(n[0]));
+      const f0 = K.feathers(c, x, s, 2.0, 1.3, 7), f1 = K.feathers(c, -y * 1.1 + 30, p[2] + 20, 2.0, 1.3, 7);
+      const f = { core: lerp(f0.core, f1.core, front), edge: lerp(f0.edge, f1.edge, front), h: lerp(f0.h, f1.h, front) };
+      col = mixc(C(o.body), lum(C(o.body), 1.15), smooth(0, -3.5, y));
+      col = mixc(col, C(o.back), smooth(4.0, 5.6, y) * smooth(4.6, 3.0, z));
+      col = mixc(col, lum(col, 0.8), f.core * 0.35); col = mixc(col, lum(col, 1.18), f.edge * 0.4); h = f.h * 0.5;
+      if (part === 'tail' || part === 'rump') col = mixc(col, lum(C(o.back), 0.9), part === 'tail' ? 0.7 : smooth(-13.6, -15.6, x) * 0.6);
+    }
+    const e = K.eyePaint(p, col, gl, C(o.eye)); if (e) return e;
+    return { c: col, gloss: gl, h };
   };
 
-  define('decoy_scaup', { head: 1.1 }, {
-    drake: { eye: '#e0bc2a', zone: diverDrake('#efeee9', '#a3a3a0', '#141418', 0.3), bill: { base: '#8fa6ba', nail: '#151515', gloss: 0.6 } },
-    hen: { eye: '#a88a3c', zone: diverHen('#6a5444', '#4f3e31', '#3f3027', '#f1efe8'), bill: { base: '#6c7b88', nail: '#151515', gloss: 0.6 } },
+  define('decoy_scaup', SCAUP, {
+    drake: diverDrake({ head: '#101012', head2: '#141318', iri: true, flank: '#e9e8e3', back: '#a3a29d', vermFlank: 0.1, bill: '#8fa6ba', nail: '#151515', eye: '#e0bc2a' }),
+    hen: diverHen({ body: '#6e5848', back: '#4f3f33', head: '#433429', face: '#eeece5', bill: '#6c7b88', nail: '#151515', eye: '#a88a3c' }),
+  }, { drake: [[0.12, 0.05, 0.22], [0.04, 0.22, 0.1]] });
+  define('decoy_canvasback', CANVAS, {
+    drake: diverDrake({ head: '#6e2b16', head2: '#5a2312', flank: '#eeede8', back: '#e2e1dc', vermFlank: 0.08, bill: '#1b1b1b', nail: '#101010', eye: '#c0392b' }),
   });
-  define('decoy_canvasback', { head: 1.06, billL: 1.35, billW: 0.8 }, {
-    drake: { eye: '#c0392b', zone: diverDrake('#f0efea', '#e4e3dd', '#6a2a17'), bill: { base: '#1b1b1b', nail: '#101010', gloss: 0.6 } },
-  });
-  define('decoy_redhead', { head: 1.12 }, {
-    drake: { eye: '#e0bc2a', zone: diverDrake('#8f8e8a', '#7a7975', '#9a3a1c'), bill: { base: '#93a8b8', ring: '#ece9e2', ringU: 0.74, tipBlack: '#1b1b1b', gloss: 0.6 } },
-    hen: { eye: '#5a3f28', zone: diverHen('#866a52', '#6c5440', '#8a6c52', null), bill: { base: '#6f7b85', ring: '#c9c6be', ringU: 0.74, tipBlack: '#1b1b1b', gloss: 0.6 } },
+  define('decoy_redhead', REDHEAD, {
+    drake: diverDrake({ head: '#a03c1c', head2: '#8a3318', flank: '#a3a29e', back: '#8b8a86', vermFlank: 0.25, bill: '#93a8b8', nail: '#1b1b1b', ring: true, eye: '#e0bc2a' }),
+    hen: diverHen({ body: '#8a6d53', back: '#6c5440', head: '#8a6c52', face: null, bill: '#6f7b85', nail: '#1b1b1b', eye: '#5a3f28' }),
   });
 })(window);

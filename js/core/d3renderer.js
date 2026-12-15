@@ -181,6 +181,15 @@
   // ---------- model build ----------
   Renderer.prototype.addModel = function (key, speciesId, sex, txIn) {
     const S = D3.SPECIES[speciesId], tx = txIn || S.paint(sex);
+    if (S.sculpt) { // sculpted decoys: one moulded mesh (two levels of detail, shared by drake and hen) and one baked texture
+      if (!S.meshes) S.meshes = { hi: D3.sculptMesh(S, 0.34), lo: D3.sculptMesh(S, 0.85) };
+      const md = { key, S, sex, tx, sculpt: true };
+      md.body = this.mesh(S.meshes.hi); md.bodyLo = this.mesh(S.meshes.lo);
+      md.T = { body: this.tex(tx.body, true) };
+      md.tx = { iriBody: tx.iriBody, iriWing: tx.iriWing };
+      this.models[key] = md;
+      return md;
+    }
     const PL0 = S.plumage && S.plumage[sex];
     const P = D3.profile((PL0 && PL0.bodyShape) || S.body), B = D3.profile(S.bill);
     const md = { key, S, sex, tx };
@@ -426,6 +435,13 @@
       gl.drawElements(gl.TRIANGLES, opt.count || mesh.n, gl.UNSIGNED_SHORT, (opt.first || 0) * 2);
     };
     gl.uniform3fv(u.uShoulder, md.S.shoulder); gl.uniform2f(u.uWingR, md.S.wingTex.r0, md.S.wingTex.r1 - md.S.wingTex.r0);
+    if (md.sculpt) {
+      const mesh = rf || o.k * 60 < (o.lodPx || 130) ? md.bodyLo : md.body;
+      if (rf) { gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(false, false, false, false); draw(mesh, md.T.body, { bump: 0 }); gl.colorMask(true, true, true, true); }
+      draw(mesh, md.T.body, { bump: rf ? 0 : S.bump });
+      if (rf) { gl.disable(gl.BLEND); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
+      gl.bindVertexArray(null); return;
+    }
     if (rf) {
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const lo = md.bodyLo || md.body;
