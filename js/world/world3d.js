@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { buildCornField, makeHole } from './corn.js';
+import { buildRiver, willowCard } from './river.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -346,15 +347,15 @@ function clumpGeo(n = 3, flare = 0.25) {
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); out.setIndex(idx);
   return out;
 }
-// spots: [x, z, height] in three coordinates
+// spots: [x, z, height, y?] in three coordinates (y: the ground under it, if not the water)
 function cardField(tex, spots, R, opts = {}) {
   const geo = clumpGeo(opts.planes || 3, opts.flare == null ? 0.25 : opts.flare);
   const mat = swayMat({ map: tex, alphaTest: 0.45, alphaToCoverage: true, color: new THREE.Color(1, 1, 1).multiplyScalar(opts.light || 1) }, true);
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color();
   const wk = opts.width || 1.0, tint = opts.tint == null ? 0.22 : opts.tint;
-  spots.forEach(([x, z, h], i) => {
-    v.set(x, opts.y == null ? -0.03 : opts.y, z); q.setFromEuler(new THREE.Euler(0, R() * 6.28, 0));
+  spots.forEach(([x, z, h, y], i) => {
+    v.set(x, y != null ? y : opts.y == null ? -0.03 : opts.y, z); q.setFromEuler(new THREE.Euler(0, R() * 6.28, 0));
     const w = h * wk * (0.8 + R() * 0.5); s.set(w, h, w); m4.compose(v, q, s); mesh.setMatrixAt(i, m4);
     const k = 1 - tint / 2 + R() * tint; mesh.setColorAt(i, c.setRGB(k, k, k * (0.96 + R() * 0.06)));
   });
@@ -379,6 +380,7 @@ let Wpx = 390, Hpx = 844, DPRv = 1;
 // the mirror for the water: a camera under the surface looking up, drawn into reflRT each frame
 let reflRT = null, mirrorCam = null, waterMesh = null, flakes = null;
 const texM = new THREE.Matrix4();
+const clipAbove = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.05)];
 const _rm = new THREE.Matrix4(), _lp = new THREE.Vector3(), _up = new THREE.Vector3(), _n = new THREE.Vector3(0, 1, 0);
 function renderReflection() {
   const cp = camera.position;
@@ -394,8 +396,10 @@ function renderReflection() {
   texM.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
     .multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse).multiply(waterMesh.matrixWorld);
   waterMesh.visible = false; if (flakes) flakes.visible = false; // falling snow isn't mirrored (it would hang under the water)
+  bgR.clippingPlanes = clipAbove; // only what's above the water shows in it (not the river bottom)
   bgR.setRenderTarget(reflRT); bgR.clear(); bgR.render(scene, mirrorCam);
   bgR.autoClear = false; bgR.render(fgScene, mirrorCam); bgR.autoClear = true;
+  bgR.clippingPlanes = [];
   bgR.setRenderTarget(null);
   waterMesh.visible = true; if (flakes) flakes.visible = true;
 }
@@ -422,6 +426,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   const SC = Object.assign({ water: 'marsh' }, sceneCfg || {});
   SC.k = { pond: 0.6, marsh: 1, big: 1.8, river: 1, field: 1.25 }[SC.water] || 1; // how far away the bank is
   const snow = clamp(SC.snow || 0, 0, 1), ice = clamp(SC.ice || 0, 0, 1);
+  const river = SC.water === 'river'; // a shallow sandy river with banks and timber (river.js) instead of the marsh
   for (const k in groups) { disposeGroup(groups[k]); }
   groups = { bg: new THREE.Group(), fg: new THREE.Group() };
   scene.clear(); fgScene.clear();
@@ -530,8 +535,8 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   };
   W3.shore = shore;
 
-  // marsh flats beyond the bank (a corn field has standing corn there instead)
-  if (!field) {
+  // marsh flats beyond the bank (a corn field has standing corn there instead, a river has its own banks)
+  if (!field && !river) {
     const snowC = new THREE.Color(0.8, 0.82, 0.85), cA = c3(P.marsh).lerp(snowC, snow * 0.8), cB = c3(P.gA).lerp(snowC, snow * 0.6), cC = c3(P.gC).lerp(snowC, snow * 0.5), cols = [];
     const segA = 180, segR = 18, pos = [], idx = [];
     for (let j = 0; j <= segR; j++) for (let i = 0; i <= segA; i++) {
@@ -548,13 +553,13 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   }
 
   // the far marsh: bands of grass fading into the haze
-  if (!field) for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
+  if (!field && !river) for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
     const tex = grassTex(sd, p); tex.repeat.set(rep, 1);
     const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true); g.translate(0, h / 2 - 0.5, 0);
     groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, side: THREE.BackSide, alphaTest: 0.5 })));
   }
   // the marsh edge: bands of grass along the bank, so the shore reads as a wall of marsh
-  if (!field) for (const [off, h, sd] of [[16, 4.6, 31], [5, 3.4, 32]]) {
+  if (!field && !river) for (const [off, h, sd] of [[16, 4.6, 31], [5, 3.4, 32]]) {
     const segs = 360, pos = [], uv = [], idx = [];
     let len = 0, prev = null;
     for (let i = 0; i <= segs; i++) {
@@ -585,12 +590,13 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
       uFog: { value: v3(P.mist) }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far },
       uWind: { value: sway.uWind.value }, uStr: sway.uStr,
       tRefl: { value: reflRT ? reflRT.texture : null }, uTexM: { value: texM }, uHasRefl: { value: useRefl ? 1 : 0 },
+      uBed: { value: river ? 1 : 0 },
     }),
     vertexShader: `uniform mat4 uTexM; varying vec3 vW; varying vec4 vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vP = uTexM * vec4(position, 1.0); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `varying vec3 vW; varying vec4 vP;
       uniform float uTime; uniform vec3 uCam; uniform vec3 uSunDir; uniform vec3 uDeep; uniform vec3 uShoreCol; uniform vec3 uGlit; uniform float uHasGlit;
       uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar; uniform vec2 uWind; uniform float uStr;
-      uniform sampler2D tRefl; uniform float uHasRefl;
+      uniform sampler2D tRefl; uniform float uHasRefl; uniform float uBed;
       ${SKY_GLSL}
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float nz(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
@@ -642,13 +648,21 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
         vec3 c = mix(deep, refl * 0.93, clamp(fres + 0.2, 0.0, 1.0));
         if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0); c += uGlit * s * 0.9; }
         c = mix(c, uFog, smoothstep(uFogNear, uFogFar, dist) * 0.8);
-        gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
+        float alpha = 1.0;
+        if (uBed > 0.5) { // shallow river: the bottom is real geometry under here, so only the reflection is drawn on top
+          alpha = clamp(fres * 1.1 + 0.03 + smoothstep(60.0, 400.0, dist) * 0.5, 0.0, 1.0);
+          c = mix(refl * 0.95, uFog, smoothstep(uFogNear, uFogFar, dist) * 0.8);
+          if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0); c += uGlit * s * 0.9; alpha = max(alpha, clamp(s, 0.0, 1.0)); }
+        }
+        gl_FragColor = vec4(pow(c, vec3(2.2)), alpha);
         #include <colorspace_fragment>
+        gl_FragColor.rgb *= gl_FragColor.a;
       }`,
-    toneMapped: false,
+    toneMapped: false, transparent: river, premultipliedAlpha: true, depthWrite: !river,
   });
   waterMesh = new THREE.Mesh(new THREE.CircleGeometry(1300, 120), waterMat);
   waterMesh.rotation.x = -Math.PI / 2; waterMesh.position.y = 0;
+  if (river) waterMesh.renderOrder = 2; // after the river bottom
   groups.bg.add(waterMesh);
 
   // ---- the marsh plants ----
@@ -656,18 +670,24 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   const T = {
     sedge: [grassCard(61, p), grassCard(62, p)], cattail: [reedCard(63, p)], smartweed: [smartweedCard(64, p), smartweedCard(66, p)],
     bulrush: [bulrushCard(65, p)], millet: [milletCard(67, p)], stubble: [stubbleCard(68, p), stubbleCard(69, p)],
+    willow: river || (SC.plants && SC.plants.willow) ? [willowCard(70, p, alphaTex, rng), willowCard(71, p, alphaTex, rng)] : [],
+    bankgrass: river ? [grassCard(72, Object.assign({}, p, { mixG: 0.85, gC: mixc(p.gC, p.gB, 0.45) })), grassCard(73, Object.assign({}, p, { mixG: 0.9, gC: mixc(p.gC, p.gB, 0.45) }))] : [], // cured bluestem on the banks
   };
   const KIND = { // card width and how tall the plant stands relative to the spot height
-    smartweed: { w: 1.2, h: 1.0 }, sedge: { w: 1.0, h: 1.15 }, millet: { w: 1.1, h: 1.05 }, bulrush: { w: 0.6, h: 1.6, planes: 2 }, cattail: { w: 0.9, h: 1.7 }, stubble: { w: 1.1, h: 1, planes: 2, light: 1.15 },
+    smartweed: { w: 1.2, h: 1.0 }, sedge: { w: 1.0, h: 1.15 }, millet: { w: 1.1, h: 1.05 }, bulrush: { w: 0.6, h: 1.6, planes: 2 }, cattail: { w: 0.9, h: 1.7 }, stubble: { w: 1.1, h: 1, planes: 2, light: 1.15 }, willow: { w: 0.8, h: 1.25 }, bankgrass: { w: 1.2, h: 1, light: 1.12 },
   };
-  const W = Object.assign({ smartweed: 1, sedge: 0.6, millet: 0.2, bulrush: 0.3, cattail: 0.5, stubble: 0 }, SC.plants || {});
+  const W = Object.assign({ smartweed: 1, sedge: 0.6, millet: 0.2, bulrush: 0.3, cattail: 0.5, stubble: 0, willow: 0 }, SC.plants || {});
   const pick = (names) => { // weighted choice among the plant kinds this hunt uses
     let tot = 0; for (const n of names) tot += W[n] || 0;
     if (tot <= 0) return names.includes('sedge') || !names.includes('cattail') ? names[0] : 'sedge'; // a hunt with none of these: plain grass
     let x = R() * tot; for (const n of names) { x -= W[n] || 0; if (x <= 0) return n; } return names[names.length - 1];
   };
   const beds = { fg: {}, bg: {} };
-  const put = (layer, kind, x, z, h) => { (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h]); };
+  const put = (layer, kind, x, z, h, y) => { (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h, y]); };
+  const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
+  if (river) buildRiver({ groups, P, p, R, low, rng, coverageMips, put, pick, lane, seed, hide: SC.hide, timeU: sway.uTime });
+
+  if (!river) {
 
   const nBank = field ? 0 : low ? 2200 : 5000;
   for (let i = 0; i < nBank; i++) {
@@ -687,7 +707,6 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     }
   }
   // the hide: cattails behind you, a thick mixed bed all round the kayak with a lane open in front
-  const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
   if (!field) for (let i = 0; i < (low ? 260 : 520); i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
     const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
@@ -714,6 +733,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     for (let i = 0; i < (low ? 70 : 150); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; put('bg', pick(['smartweed', 'sedge', 'millet']), bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.7, 1.3, R())); }
     for (let i = 0; i < (low ? 14 : 30); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; put('bg', pick(['bulrush', 'cattail']), bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.1, 1.5, R())); }
   }
+  } // end of the marsh layout
   for (const layer of ['bg', 'fg']) for (const kind in beds[layer]) {
     const spots = beds[layer][kind], texs = T[kind], k = KIND[kind];
     const near = layer === 'fg', light = (near ? 0.82 : 0.8) * (k.light || 1);
