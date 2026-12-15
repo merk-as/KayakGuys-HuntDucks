@@ -12,6 +12,7 @@
  * Z straight ahead from the blind. three.js looks down -z, so game Z maps to three -z.
  */
 import * as THREE from 'three';
+import { buildCornField, makeHole } from './corn.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -513,7 +514,14 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
       riverTab.push(r);
     }
   }
+  // a flooded corn field: the edge of the standing corn around the knocked-down hole
+  const field = SC.water === 'field', hole = field ? makeHole() : null;
+  if (field) {
+    riverTab = [];
+    for (let i = 0; i <= 720; i++) { const az = (i / 720 - 0.5) * Math.PI * 2; let r = 0.5; for (; r < 300; r += 0.25) if (!hole.inside(Math.sin(az) * r, Math.cos(az) * r)) break; riverTab.push(r); }
+  }
   const shore = (az) => { // distance to the bank in yards for a game azimuth (0 = ahead)
+    if (field) { const f = (((az / (Math.PI * 2) + 0.5) % 1 + 1) % 1) * 720, i = Math.floor(f); return lerp(riverTab[i], riverTab[Math.min(720, i + 1)], f - i); }
     if (riverTab) { const f = (((az / (Math.PI * 2) + 0.5) % 1 + 1) % 1) * 720, i = Math.floor(f); return lerp(riverTab[i], riverTab[Math.min(720, i + 1)], f - i) + 3 * Math.sin(az * 23) * Math.sin(az * 7); }
     const a = Math.abs(az);
     const ahead = 150 + 40 * Math.sin(az * 3 + 0.7) + 20 * Math.sin(az * 7);
@@ -522,8 +530,8 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   };
   W3.shore = shore;
 
-  // marsh flats beyond the bank
-  {
+  // marsh flats beyond the bank (a corn field has standing corn there instead)
+  if (!field) {
     const snowC = new THREE.Color(0.8, 0.82, 0.85), cA = c3(P.marsh).lerp(snowC, snow * 0.8), cB = c3(P.gA).lerp(snowC, snow * 0.6), cC = c3(P.gC).lerp(snowC, snow * 0.5), cols = [];
     const segA = 180, segR = 18, pos = [], idx = [];
     for (let j = 0; j <= segR; j++) for (let i = 0; i <= segA; i++) {
@@ -540,13 +548,13 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   }
 
   // the far marsh: bands of grass fading into the haze
-  for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
+  if (!field) for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
     const tex = grassTex(sd, p); tex.repeat.set(rep, 1);
     const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true); g.translate(0, h / 2 - 0.5, 0);
     groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, side: THREE.BackSide, alphaTest: 0.5 })));
   }
   // the marsh edge: bands of grass along the bank, so the shore reads as a wall of marsh
-  for (const [off, h, sd] of [[16, 4.6, 31], [5, 3.4, 32]]) {
+  if (!field) for (const [off, h, sd] of [[16, 4.6, 31], [5, 3.4, 32]]) {
     const segs = 360, pos = [], uv = [], idx = [];
     let len = 0, prev = null;
     for (let i = 0; i <= segs; i++) {
@@ -573,7 +581,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   waterMat = new THREE.ShaderMaterial({
     uniforms: Object.assign({}, skyU, {
       uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: sunDir },
-      uDeep: { value: v3(P.deep) }, uShoreCol: { value: v3(P.gC).lerp(v3(P.marsh), 0.4) }, uGlit: { value: v3(P.glitter || [0, 0, 0]) }, uHasGlit: { value: P.glitter ? 1 : 0 },
+      uDeep: { value: v3(field ? mixc(P.deep, [74, 62, 42], 0.8) : P.deep) }, uShoreCol: { value: v3(P.gC).lerp(v3(P.marsh), 0.4) }, uGlit: { value: v3(P.glitter || [0, 0, 0]) }, uHasGlit: { value: P.glitter ? 1 : 0 },
       uFog: { value: v3(P.mist) }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far },
       uWind: { value: sway.uWind.value }, uStr: sway.uStr,
       tRefl: { value: reflRT ? reflRT.texture : null }, uTexM: { value: texM }, uHasRefl: { value: useRefl ? 1 : 0 },
@@ -661,7 +669,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   const beds = { fg: {}, bg: {} };
   const put = (layer, kind, x, z, h) => { (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h]); };
 
-  const nBank = low ? 2200 : 5000;
+  const nBank = field ? 0 : low ? 2200 : 5000;
   for (let i = 0; i < nBank; i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = shore(az) + (R() - 0.45) * 16;
     const tall = 0.75 + 0.35 * Math.sin(az * 11 + 1.3) * Math.sin(az * 4.7) + 0.15 * Math.sin(az * 37); // stands of taller cover along the bank
@@ -670,7 +678,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     else { const r2 = r - 2 - R() * 6; put('bg', pick(['sedge', 'millet', 'smartweed']), Math.sin(az) * r2, -Math.cos(az) * r2, lerp(1.2, 2.0, R()) * tall); }
   }
   // points of marsh well off to the sides (kept out of the shooting lane so they never hide birds)
-  for (const [gx0, gz0, gr] of [[-70, 120, 12], [85, 140, 15], [-115, 40, 10], [120, 60, 11]]) {
+  if (!field) for (const [gx0, gz0, gr] of [[-70, 120, 12], [85, 140, 15], [-115, 40, 10], [120, 60, 11]]) {
     const gx = gx0 * SC.k, gz = gz0 * SC.k;
     for (let i = 0; i < (low ? 120 : 260); i++) {
       const a = R() * 6.28, rr = Math.sqrt(R()) * gr, x = gx + Math.cos(a) * rr, z = -(gz + Math.sin(a) * rr * 0.6);
@@ -680,13 +688,13 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   }
   // the hide: cattails behind you, a thick mixed bed all round the kayak with a lane open in front
   const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
-  for (let i = 0; i < (low ? 260 : 520); i++) {
+  if (!field) for (let i = 0; i < (low ? 260 : 520); i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
     const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
     if (gz > 0) continue;
     put(r < 9 ? 'fg' : 'bg', W.cattail > 0 ? 'cattail' : pick(['smartweed', 'millet', 'sedge']), gx, -gz, lerp(0.9, 1.5, R()));
   }
-  const nHide = Math.round((low ? 1000 : 2100) * (SC.hide || 1));
+  const nHide = field ? 0 : Math.round((low ? 1000 : 2100) * (SC.hide || 1));
   for (let i = 0; i < nHide; i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(0.55, 15, Math.pow(R(), 1.35));
     const gx = Math.sin(az) * r * 1.15, gz = Math.cos(az) * r;
@@ -701,26 +709,10 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     put(r < 8 ? 'fg' : 'bg', kind, gx, -gz, h);
   }
   // beds of cover out on the water, off to the sides of the spread
-  for (const [bx0, bz0, br] of [[-38, 28, 9], [44, 36, 11], [-60, 70, 14], [58, 95, 12], [-24, 120, 10], [92, 40, 10], [-95, 45, 12]]) {
+  if (!field) for (const [bx0, bz0, br] of [[-38, 28, 9], [44, 36, 11], [-60, 70, 14], [58, 95, 12], [-24, 120, 10], [92, 40, 10], [-95, 45, 12]]) {
     const bx = bx0 * Math.min(SC.k, 1.4), bz = bz0 * Math.min(SC.k, 1.4);
     for (let i = 0; i < (low ? 70 : 150); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; put('bg', pick(['smartweed', 'sedge', 'millet']), bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.7, 1.3, R())); }
     for (let i = 0; i < (low ? 14 : 30); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; put('bg', pick(['bulrush', 'cattail']), bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.1, 1.5, R())); }
-  }
-  // a flooded crop field: rows of cut stalks standing in the sheet water, running out to the levee
-  if (W.stubble > 0) {
-    const rowGap = 0.85, step = low ? 1.8 : 1.25, reach = low ? 40 : 55, tilt = 0.12; // rows run off a little to the left
-    for (let row = -60; row <= 60; row++) for (let z = 1.5; z < reach; z += step * (0.7 + R() * 0.6)) {
-      const x = row * rowGap + z * tilt + (R() - 0.5) * 0.2;
-      const r = Math.hypot(x, z); if (r > shore(Math.atan2(x, z)) - 3) continue;
-      const u = (z - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(x) < 0.42 * Math.sqrt(1 - u * u) + 0.5) continue; // not through the kayak
-      if (R() > W.stubble * lerp(1, 0.4, clamp((z - 10) / 45, 0, 1))) continue; // thinner far out, or it turns to noise
-      if (z > 11 && z < 40 && Math.abs(x) < 0.42 * z + 2 && R() < 0.7) continue;   // the decoys sit in a mostly open patch
-      put('bg', 'stubble', x, -z, lerp(0.22, 0.42, R()));
-    }
-    for (let i = 0; i < (low ? 400 : 900); i++) { // and behind you
-      const x = (R() - 0.5) * 40, z = -R() * 14; if (Math.hypot(x, z) < 2.5) continue; if (R() > W.stubble) continue;
-      put(Math.hypot(x, z) < 8 ? 'fg' : 'bg', 'stubble', x, z, lerp(0.22, 0.42, R()));
-    }
   }
   for (const layer of ['bg', 'fg']) for (const kind in beds[layer]) {
     const spots = beds[layer][kind], texs = T[kind], k = KIND[kind];
@@ -729,6 +721,11 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
       const part = spots.filter((_, j) => j % texs.length === ti);
       if (part.length) groups[layer].add(cardField(tex, part, R, { width: k.w, planes: k.planes || (near ? 4 : 3), flare: near ? 0.35 : 0.25, light }));
     });
+  }
+
+  if (field) {
+    buildCornField({ R, low, bg: groups.bg, fg: groups.fg, sway, mips: coverageMips, renderer: bgR, hole,
+      light: { hemiSky: c3(P.mid).lerp(new THREE.Color(1, 1, 1), 0.35), hemiGround: c3(P.marsh).multiplyScalar(0.6), hemiI: 1.9 * P.amb, sunCol: c3(P.sunCol), sunI: P.sunI, sunDir } });
   }
 
   // shelf ice: a skim of ice out from the bank, and a few broken pans floating where you paddled in
