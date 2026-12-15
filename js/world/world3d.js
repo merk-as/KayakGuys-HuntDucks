@@ -293,6 +293,37 @@ function milletCard(seed, p) {
     }
   });
 }
+// harvested corn: cut stalks with knobby joints, some snapped over, a few dry curled leaves
+function stubbleCard(seed, p) {
+  const R = rng(seed), straw = [[176, 156, 112], [150, 130, 92], [126, 110, 80], [190, 172, 130]];
+  return alphaTex(256, (g, S) => {
+    for (let i = 0; i < 9; i++) {
+      const x = S * (0.5 + (R() - 0.5) * 0.7), top = S * (0.15 + R() * 0.55), w = 5 + R() * 5, c = straw[(R() * 4) | 0], k = 0.8 + R() * 0.35;
+      const lean = (R() - 0.5) * 14;
+      g.fillStyle = rgb(c, k); g.beginPath(); g.moveTo(x - w / 2, S); g.lineTo(x - w / 2 + lean, top + 3); g.lineTo(x + w / 2 + lean, top); g.lineTo(x + w / 2, S); g.fill();
+      g.fillStyle = rgb(c, k * 0.7); g.fillRect(x + w * 0.1, top + 4, w * 0.35, S - top); // shaded side
+      for (let y = S - 18 - R() * 10; y > top + 8; y -= 22 + R() * 10) { g.fillStyle = rgb(c, k * 0.62); g.fillRect(x - w / 2 - 1 + lean * (1 - (y - top) / (S - top)), y, w + 2, 3); } // joints
+      if (R() < 0.35) { // snapped over: the top half hangs down at an angle
+        const a = (R() < 0.5 ? -1 : 1) * (0.7 + R() * 0.8), L = 25 + R() * 35;
+        g.strokeStyle = rgb(c, k * 0.9); g.lineWidth = w * 0.8; g.lineCap = 'round'; g.beginPath(); g.moveTo(x + lean, top + 2); g.lineTo(x + lean + Math.sin(a) * L, top + 2 + Math.cos(a) * L * 0.6); g.stroke();
+      }
+    }
+    for (let i = 0; i < 10; i++) { // dry leaves, curled
+      const x = S * (0.5 + (R() - 0.5) * 0.8), y = S * (0.45 + R() * 0.5), L = 20 + R() * 40, dir = R() < 0.5 ? -1 : 1;
+      g.strokeStyle = rgb(mixc(straw[(R() * 4) | 0], p.gB, 0.3), 0.75 + R() * 0.3); g.lineWidth = 2.5 + R() * 2; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + dir * L * 0.6, y - L * 0.5, x + dir * L, y + L * 0.1); g.stroke();
+    }
+  });
+}
+// ice: a grey-white sheet with hairline cracks and frosty patches (repeats across the shelf ice)
+function iceTex() {
+  const R = rng(777);
+  return canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#e6e8ea'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '255,255,255' : '150,160,170'},${0.05 + R() * 0.12})`; g.beginPath(); g.ellipse(R() * w, R() * h, 10 + R() * 60, 6 + R() * 30, R() * 3, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(90,100,110,0.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 26; i++) { let x = R() * w, y = R() * h, a = R() * 6.28; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { a += (R() - 0.5) * 1.2; x += Math.cos(a) * 18; y += Math.sin(a) * 18; g.lineTo(x, y); } g.stroke(); }
+  }, true);
+}
 // a clump: n crossed planes, some tipped off vertical so it still reads when you look down on it
 function clumpGeo(n = 3, flare = 0.25) {
   const parts = [];
@@ -345,7 +376,7 @@ const W3 = {
 let bgR, fgR, scene, fgScene, camera, sky, skyMat, waterMat, groups = {}, P = PAL.dawn, skyName = 'dawn';
 let Wpx = 390, Hpx = 844, DPRv = 1;
 // the mirror for the water: a camera under the surface looking up, drawn into reflRT each frame
-let reflRT = null, mirrorCam = null, waterMesh = null;
+let reflRT = null, mirrorCam = null, waterMesh = null, flakes = null;
 const texM = new THREE.Matrix4();
 const _rm = new THREE.Matrix4(), _lp = new THREE.Vector3(), _up = new THREE.Vector3(), _n = new THREE.Vector3(0, 1, 0);
 function renderReflection() {
@@ -361,11 +392,11 @@ function renderReflection() {
   waterMesh.updateMatrixWorld();
   texM.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
     .multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse).multiply(waterMesh.matrixWorld);
-  waterMesh.visible = false;
+  waterMesh.visible = false; if (flakes) flakes.visible = false; // falling snow isn't mirrored (it would hang under the water)
   bgR.setRenderTarget(reflRT); bgR.clear(); bgR.render(scene, mirrorCam);
   bgR.autoClear = false; bgR.render(fgScene, mirrorCam); bgR.autoClear = true;
   bgR.setRenderTarget(null);
-  waterMesh.visible = true;
+  waterMesh.visible = true; if (flakes) flakes.visible = true;
 }
 
 
@@ -383,17 +414,22 @@ W3.init = function (bgCanvas, fgCanvas, opts = {}) {
 };
 
 // build (or rebuild) everything for a sky. seed varies the shoreline, islands and cover.
-// scene (optional, from the hunt file): { water: 'pond' | 'marsh' | 'big', season: 0..1, plants: { smartweed, sedge, millet, bulrush, cattail }, hide: 1 }
+// scene (optional, from the hunt file): { water: 'pond' | 'marsh' | 'big' | 'river' | 'field', season: 0..1,
+//   plants: { smartweed, sedge, millet, bulrush, cattail, stubble }, hide: 1, ice: 0..1, snow: 0..1, snowfall: 0..1 }
 W3.build = function (name, seed = 7, sceneCfg = null) {
   skyName = PAL[name] ? name : 'dawn'; P = PAL[skyName];
   const SC = Object.assign({ water: 'marsh' }, sceneCfg || {});
-  SC.k = { pond: 0.6, marsh: 1, big: 1.8 }[SC.water] || 1; // how far away the bank is
+  SC.k = { pond: 0.6, marsh: 1, big: 1.8, river: 1, field: 1.25 }[SC.water] || 1; // how far away the bank is
+  const snow = clamp(SC.snow || 0, 0, 1), ice = clamp(SC.ice || 0, 0, 1);
   for (const k in groups) { disposeGroup(groups[k]); }
   groups = { bg: new THREE.Group(), fg: new THREE.Group() };
   scene.clear(); fgScene.clear();
   scene.add(groups.bg); fgScene.add(groups.fg);
   const R = rng(seed);
   const low = W3.quality === 'low';
+  // the plants' palette: the hunt's season, and snow lying at the base of the stems
+  const p = Object.assign({}, P, SC.season == null ? {} : { mixG: SC.season });
+  if (snow) { p.gC = mixc(P.gC, [196, 200, 208], snow * 0.75); p.gB = mixc(P.gB, [182, 172, 150], snow * 0.35); p.gA = mixc(P.gA, P.gB, snow * 0.8); } // winter: everything cured and frosty
 
   // sun direction (three frame) from the palette's azimuth / elevation
   const sunDir = new THREE.Vector3(Math.sin(P.sun.az) * Math.cos(P.sun.el), Math.sin(Math.max(P.sun.el, 0.05)), -Math.cos(P.sun.az) * Math.cos(P.sun.el)).normalize();
@@ -465,7 +501,20 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   }
 
   // shoreline: open water ahead, the far bank at 150-260 yd, marsh close in behind and beside the blind
+  // a river slough: a channel about 40 yd wide running out ahead of you and bending off to the left, with the
+  // kayak tucked against the right-hand bank. Worked out once as a table of bank distances by azimuth.
+  let riverTab = null;
+  if (SC.water === 'river') {
+    const half = (Z) => 21 + 3 * Math.sin(Z * 0.05 + 1.2), mid = (Z) => -6 - (Z > 36 ? 0.006 * (Z - 36) * (Z - 36) : 0);
+    riverTab = [];
+    for (let i = 0; i <= 720; i++) {
+      const az = (i / 720 - 0.5) * Math.PI * 2;
+      let r = 3; for (; r < 300; r += 0.5) { const X = Math.sin(az) * r, Z = Math.cos(az) * r; if (Z < -12 || Math.abs(X - mid(Z)) > half(Z)) break; }
+      riverTab.push(r);
+    }
+  }
   const shore = (az) => { // distance to the bank in yards for a game azimuth (0 = ahead)
+    if (riverTab) { const f = (((az / (Math.PI * 2) + 0.5) % 1 + 1) % 1) * 720, i = Math.floor(f); return lerp(riverTab[i], riverTab[Math.min(720, i + 1)], f - i) + 3 * Math.sin(az * 23) * Math.sin(az * 7); }
     const a = Math.abs(az);
     const ahead = 150 + 40 * Math.sin(az * 3 + 0.7) + 20 * Math.sin(az * 7);
     const side = 60 + 20 * Math.sin(az * 5 + 2);
@@ -475,7 +524,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
 
   // marsh flats beyond the bank
   {
-    const cols = [], cA = c3(P.marsh), cB = c3(P.gA), cC = c3(P.gC);
+    const snowC = new THREE.Color(0.8, 0.82, 0.85), cA = c3(P.marsh).lerp(snowC, snow * 0.8), cB = c3(P.gA).lerp(snowC, snow * 0.6), cC = c3(P.gC).lerp(snowC, snow * 0.5), cols = [];
     const segA = 180, segR = 18, pos = [], idx = [];
     for (let j = 0; j <= segR; j++) for (let i = 0; i <= segA; i++) {
       const az = (i / segA - 0.5) * Math.PI * 2, t = j / segR;
@@ -492,7 +541,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
 
   // the far marsh: bands of grass fading into the haze
   for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
-    const tex = grassTex(sd, P); tex.repeat.set(rep, 1);
+    const tex = grassTex(sd, p); tex.repeat.set(rep, 1);
     const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true); g.translate(0, h / 2 - 0.5, 0);
     groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, side: THREE.BackSide, alphaTest: 0.5 })));
   }
@@ -511,7 +560,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: grassTex(sd, P), side: THREE.DoubleSide, alphaTest: 0.5 })));
+    groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: grassTex(sd, p), side: THREE.DoubleSide, alphaTest: 0.5 })));
   }
 
   // water: a real mirror (the scene drawn upside down into a texture), broken up by wind ripples
@@ -537,33 +586,52 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
       ${SKY_GLSL}
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float nz(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
-      vec2 ripple(vec2 p){
+      // wind ripples: a spread of small wavelets (a few inches to a couple of feet long) riding on a slow swell,
+      // with gusts that roughen some patches and leave others glassy. Returns the surface slope.
+      vec2 ripple(vec2 p, float dist){
         vec2 w = normalize(uWind + vec2(1e-4)); vec2 g = vec2(0.0);
-        for (int i = 0; i < 5; i++) { float fi = float(i); float a = (fi - 2.0) * 0.45;
-          vec2 d = vec2(w.x*cos(a) - w.y*sin(a), w.x*sin(a) + w.y*cos(a)); float k = 2.2 + fi * 1.9;
-          g += d * cos(dot(d, p) * k - uTime * (1.6 + fi * 0.5) + fi * 1.7) * (0.05 / (1.0 + fi * 0.6)); }
-        vec2 q = p * 2.4 + w * uTime * 0.6; float e = 0.12; float a0 = nz(q);
-        g += vec2(nz(q + vec2(e, 0.0)) - a0, nz(q + vec2(0.0, e)) - a0) / e * 0.06;
-        vec2 q2 = p * 0.35 + w * uTime * 0.08; float b0 = nz(q2);   // wind patches: some water rougher than the rest
-        float patchy = 0.45 + 0.9 * smoothstep(0.3, 0.8, b0);
-        return g * patchy * (0.5 + uStr * 0.6);
+        float fade = 1.0;
+        for (int i = 0; i < 9; i++) { float fi = float(i); float a = (fi - 4.0) * 0.36 + sin(fi * 2.7) * 0.5;
+          vec2 d = vec2(w.x*cos(a) - w.y*sin(a), w.x*sin(a) + w.y*cos(a));
+          float k = 2.2 * pow(1.45, fi);                        // wavenumber: wavelength 3 yd down to 0.15 yd
+          fade = clamp(1.6 - dist * k / 260.0, 0.0, 1.0);      // drop wavelets too small to draw at this distance
+          g += d * cos(dot(d, p) * k - uTime * sqrt(9.8 * k) * 0.55 + fi * 1.7) * (0.06 / pow(k, 0.3)) * fade * (0.55 + 0.45 * sin(dot(p, vec2(d.y, -d.x)) * k * 0.13 + fi)); }
+        float e = 0.1;
+        vec2 q = p * 1.3 + w * uTime * 0.35; float a0 = nz(q);
+        g += vec2(nz(q + vec2(e, 0.0)) - a0, nz(q + vec2(0.0, e)) - a0) / e * 0.05 * clamp(1.6 - dist / 120.0, 0.0, 1.0);
+        q = p * 3.1 + w * uTime * 0.7; a0 = nz(q);
+        g += vec2(nz(q + vec2(e, 0.0)) - a0, nz(q + vec2(0.0, e)) - a0) / e * 0.03 * clamp(1.4 - dist / 50.0, 0.0, 1.0);
+        vec2 q2 = p * 0.045 + w * uTime * 0.015; float b0 = nz(q2) * 0.65 + nz(q2 * 2.3 + 4.0) * 0.35; // gust patches
+        float patchy = 0.25 + 1.1 * smoothstep(0.3, 0.75, b0);
+        return g * patchy * (0.45 + uStr * 0.6);
       }
       void main(){
         vec3 V = vW - uCam; float dist = length(V); V /= dist;
-        vec2 g = ripple(vW.xz) * clamp(1.0 - dist / 420.0, 0.15, 1.0);
+        vec2 g = ripple(vW.xz, dist);
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 Rf = reflect(V, N); Rf.y = max(Rf.y, 0.002);
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
         vec3 refl;
         if (uHasRefl > 0.5) {
-          vec4 pr = vP; pr.xy += g * 0.35 * pr.w;
-          refl = pow(max(texture2DProj(tRefl, pr).rgb, vec3(0.0)), vec3(1.0 / 2.2));
+          // the mirror image is shifted by the slope: less up close, where big shifts read as wobbly smears
+          vec4 pr = vP; vec2 off = g * (0.1 + 0.16 * smoothstep(2.0, 30.0, dist)) * pr.w;
+          pr.xy += off;
+          // real reflections smear up and down: a few taps along the screen's vertical
+          float sm = (0.004 + length(g) * 0.03) * pr.w;
+          vec3 r0 = texture2DProj(tRefl, pr).rgb;
+          vec3 r1 = texture2DProj(tRefl, pr + vec4(0.0, sm, 0.0, 0.0)).rgb;
+          vec3 r2 = texture2DProj(tRefl, pr - vec4(0.0, sm, 0.0, 0.0)).rgb;
+          refl = pow(max(r0 * 0.5 + (r1 + r2) * 0.25, vec3(0.0)), vec3(1.0 / 2.2));
+          // wavelets tipped toward the sky catch a little extra skylight
+          refl = mix(refl, skyCol(Rf), clamp(length(g) * 1.2, 0.0, 0.22));
         } else {
           refl = skyCol(Rf);
           float bank = smoothstep(0.075, 0.012, Rf.y) * smoothstep(25.0, 140.0, dist);
           refl = mix(refl, uShoreCol, bank * 0.8);
         }
-        vec3 c = mix(uDeep, refl * 0.92, clamp(fres + 0.22, 0.0, 1.0));
+        // looking down close in you see into the water: dark, tea-stained shallows instead of a mirror
+        vec3 deep = mix(uDeep, uDeep * vec3(1.35, 1.2, 0.95), smoothstep(12.0, 2.0, dist));
+        vec3 c = mix(deep, refl * 0.93, clamp(fres + 0.2, 0.0, 1.0));
         if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0); c += uGlit * s * 0.9; }
         c = mix(c, uFog, smoothstep(uFogNear, uFogFar, dist) * 0.8);
         gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
@@ -577,18 +645,17 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
 
   // ---- the marsh plants ----
   // Each hunt can set its own mix (scene.plants) and season (scene.season: 0 green .. 1 brown).
-  const p = Object.assign({}, P, SC.season == null ? {} : { mixG: SC.season });
   const T = {
     sedge: [grassCard(61, p), grassCard(62, p)], cattail: [reedCard(63, p)], smartweed: [smartweedCard(64, p), smartweedCard(66, p)],
-    bulrush: [bulrushCard(65, p)], millet: [milletCard(67, p)],
+    bulrush: [bulrushCard(65, p)], millet: [milletCard(67, p)], stubble: [stubbleCard(68, p), stubbleCard(69, p)],
   };
   const KIND = { // card width and how tall the plant stands relative to the spot height
-    smartweed: { w: 1.2, h: 1.0 }, sedge: { w: 1.0, h: 1.15 }, millet: { w: 1.1, h: 1.05 }, bulrush: { w: 0.6, h: 1.6, planes: 2 }, cattail: { w: 0.9, h: 1.7 },
+    smartweed: { w: 1.2, h: 1.0 }, sedge: { w: 1.0, h: 1.15 }, millet: { w: 1.1, h: 1.05 }, bulrush: { w: 0.6, h: 1.6, planes: 2 }, cattail: { w: 0.9, h: 1.7 }, stubble: { w: 1.1, h: 1, planes: 2, light: 1.15 },
   };
-  const W = Object.assign({ smartweed: 1, sedge: 0.6, millet: 0.2, bulrush: 0.3, cattail: 0.5 }, SC.plants || {});
+  const W = Object.assign({ smartweed: 1, sedge: 0.6, millet: 0.2, bulrush: 0.3, cattail: 0.5, stubble: 0 }, SC.plants || {});
   const pick = (names) => { // weighted choice among the plant kinds this hunt uses
     let tot = 0; for (const n of names) tot += W[n] || 0;
-    if (tot <= 0) return names[0];
+    if (tot <= 0) return names.includes('sedge') || !names.includes('cattail') ? names[0] : 'sedge'; // a hunt with none of these: plain grass
     let x = R() * tot; for (const n of names) { x -= W[n] || 0; if (x <= 0) return n; } return names[names.length - 1];
   };
   const beds = { fg: {}, bg: {} };
@@ -599,7 +666,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     const az = (R() - 0.5) * Math.PI * 2, r = shore(az) + (R() - 0.45) * 16;
     const tall = 0.75 + 0.35 * Math.sin(az * 11 + 1.3) * Math.sin(az * 4.7) + 0.15 * Math.sin(az * 37); // stands of taller cover along the bank
     if (r < 22) continue; // the near marsh is the hide's job (it is drawn in front of the birds)
-    if (R() < 0.55) put('bg', 'cattail', Math.sin(az) * r, -Math.cos(az) * r, lerp(1.3, 2.2, R()) * tall);
+    if (R() < 0.55) put('bg', W.cattail > 0 ? 'cattail' : pick(['sedge', 'millet', 'smartweed']), Math.sin(az) * r, -Math.cos(az) * r, lerp(1.3, 2.2, R()) * tall);
     else { const r2 = r - 2 - R() * 6; put('bg', pick(['sedge', 'millet', 'smartweed']), Math.sin(az) * r2, -Math.cos(az) * r2, lerp(1.2, 2.0, R()) * tall); }
   }
   // points of marsh well off to the sides (kept out of the shooting lane so they never hide birds)
@@ -617,7 +684,7 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
     const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
     if (gz > 0) continue;
-    put(r < 9 ? 'fg' : 'bg', 'cattail', gx, -gz, lerp(0.9, 1.5, R()));
+    put(r < 9 ? 'fg' : 'bg', W.cattail > 0 ? 'cattail' : pick(['smartweed', 'millet', 'sedge']), gx, -gz, lerp(0.9, 1.5, R()));
   }
   const nHide = Math.round((low ? 1000 : 2100) * (SC.hide || 1));
   for (let i = 0; i < nHide; i++) {
@@ -639,14 +706,98 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     for (let i = 0; i < (low ? 70 : 150); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; put('bg', pick(['smartweed', 'sedge', 'millet']), bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.7, 1.3, R())); }
     for (let i = 0; i < (low ? 14 : 30); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; put('bg', pick(['bulrush', 'cattail']), bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.1, 1.5, R())); }
   }
+  // a flooded crop field: rows of cut stalks standing in the sheet water, running out to the levee
+  if (W.stubble > 0) {
+    const rowGap = 0.85, step = low ? 1.8 : 1.25, reach = low ? 40 : 55, tilt = 0.12; // rows run off a little to the left
+    for (let row = -60; row <= 60; row++) for (let z = 1.5; z < reach; z += step * (0.7 + R() * 0.6)) {
+      const x = row * rowGap + z * tilt + (R() - 0.5) * 0.2;
+      const r = Math.hypot(x, z); if (r > shore(Math.atan2(x, z)) - 3) continue;
+      const u = (z - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(x) < 0.42 * Math.sqrt(1 - u * u) + 0.5) continue; // not through the kayak
+      if (R() > W.stubble * lerp(1, 0.4, clamp((z - 10) / 45, 0, 1))) continue; // thinner far out, or it turns to noise
+      if (z > 11 && z < 40 && Math.abs(x) < 0.42 * z + 2 && R() < 0.7) continue;   // the decoys sit in a mostly open patch
+      put('bg', 'stubble', x, -z, lerp(0.22, 0.42, R()));
+    }
+    for (let i = 0; i < (low ? 400 : 900); i++) { // and behind you
+      const x = (R() - 0.5) * 40, z = -R() * 14; if (Math.hypot(x, z) < 2.5) continue; if (R() > W.stubble) continue;
+      put(Math.hypot(x, z) < 8 ? 'fg' : 'bg', 'stubble', x, z, lerp(0.22, 0.42, R()));
+    }
+  }
   for (const layer of ['bg', 'fg']) for (const kind in beds[layer]) {
     const spots = beds[layer][kind], texs = T[kind], k = KIND[kind];
-    const near = layer === 'fg', light = near ? 0.82 : 0.8;
+    const near = layer === 'fg', light = (near ? 0.82 : 0.8) * (k.light || 1);
     texs.forEach((tex, ti) => { // split the spots between the painted variants
       const part = spots.filter((_, j) => j % texs.length === ti);
       if (part.length) groups[layer].add(cardField(tex, part, R, { width: k.w, planes: k.planes || (near ? 4 : 3), flare: near ? 0.35 : 0.25, light }));
     });
   }
+
+  // shelf ice: a skim of ice out from the bank, and a few broken pans floating where you paddled in
+  if (ice > 0) {
+    const segs = 360, pos = [], col = [], uvs = [], idx = [];
+    const sk = c3(P.mid), cEdge = new THREE.Color(0.36, 0.4, 0.44), cIn = new THREE.Color(0.8, 0.83, 0.86).lerp(new THREE.Color(1.02, 1.03, 1.05), snow).lerp(sk, 0.12);
+    const jag = (az) => 2.5 * Math.sin(az * 31 + 1) + 1.6 * Math.sin(az * 67 + 2) + 1.2 * Math.sin(az * 113);
+    for (let i = 0; i <= segs; i++) {
+      const az = (i / segs - 0.5) * Math.PI * 2, sr = shore(az);
+      // the open hole: an oval of water kept open around the spread, and a little pocket around the kayak
+      const ha = lerp(60, 17, ice), hb = lerp(60, 19, ice), hz = 21, dx = Math.sin(az), dz = Math.cos(az);
+      const qa = dx * dx / (ha * ha) + dz * dz / (hb * hb), qb = -2 * dz * hz / (hb * hb), qc = hz * hz / (hb * hb) - 1;
+      const rHole = (-qb + Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
+      const rIn = Math.min(Math.max(rHole, 4.5) + jag(az) * (0.5 + ice * 0.5), sr - 1), rs = [rIn, rIn + 0.9, rIn + 2.2, sr + 8];
+      for (let j = 0; j < 4; j++) {
+        const x = Math.sin(az) * rs[j], z = -Math.cos(az) * rs[j]; pos.push(x, 0.03, z); uvs.push(x / 9, z / 9);
+        const c = j === 0 ? cEdge : j === 1 ? cEdge.clone().lerp(cIn, 0.35) : cIn; col.push(c.r, c.g, c.b); // a dark wet rim, then snow-dusted ice
+      }
+      if (i < segs) for (let j = 0; j < 3; j++) { const k = i * 4 + j; idx.push(k, k + 4, k + 1, k + 1, k + 4, k + 5); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    // drawn after the water and nudged toward the camera, so it never flickers through the water far off
+    const iceMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map: iceTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
+    iceMesh.renderOrder = 1; groups.bg.add(iceMesh);
+    // broken pans: flat, jagged slabs a foot or two across, out of the shooting lane
+    const pans = [], panTex = iceTex();
+    for (let i = 0; i < (low ? 30 : 70) * ice; i++) {
+      const az = (R() - 0.5) * Math.PI * 2, r = lerp(1.8, 16, Math.pow(R(), 0.8)), gx = Math.sin(az) * r, gz = Math.cos(az) * r;
+      if (lane(gx, gz, 0.7) && gz > 4.2) continue; const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.5) continue;
+      const n = 5 + (R() * 3 | 0), rad = lerp(0.15, 0.5, R()), shape = new THREE.Shape();
+      for (let k = 0; k < n; k++) { const a = k / n * 6.28 + R() * 0.5, rr = rad * (0.6 + R() * 0.5); k ? shape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : shape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      const pg = new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false }); pg.rotateX(-Math.PI / 2); pg.translate(gx, -0.005, -gz);
+      pans.push(pg);
+    }
+    if (pans.length) {
+      let n = 0; pans.forEach((q) => { n += q.attributes.position.count; });
+      const merged = new THREE.BufferGeometry(), P3 = new Float32Array(n * 3), N3 = new Float32Array(n * 3), U2 = new Float32Array(n * 2); let o = 0;
+      for (const q of pans) { const ng = q.index ? q.toNonIndexed() : q; P3.set(ng.attributes.position.array, o * 3); N3.set(ng.attributes.normal.array, o * 3); U2.set(ng.attributes.uv.array.map((v) => v * 0.8), o * 2); o += ng.attributes.position.count; }
+      merged.setAttribute('position', new THREE.BufferAttribute(P3, 3)); merged.setAttribute('normal', new THREE.BufferAttribute(N3, 3)); merged.setAttribute('uv', new THREE.BufferAttribute(U2, 2));
+      { const pm = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ color: new THREE.Color(0.74, 0.77, 0.8), map: panTex })); pm.renderOrder = 1; groups.bg.add(pm); }
+    }
+  }
+
+  // falling snow: flakes drifting down around you on the wind (drawn in front of the birds)
+  flakes = null;
+  if (SC.snowfall > 0) {
+    const n = Math.round((low ? 1000 : 2600) * clamp(SC.snowfall, 0, 1)), pos = new Float32Array(n * 3), ph = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const a = R() * 6.28, r = 3 + Math.sqrt(R()) * 30; pos.set([Math.sin(a) * r, R() * 22, -Math.cos(a) * r], i * 3); ph[i] = R() * 100; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('phase', new THREE.BufferAttribute(ph, 1));
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uTime: sway.uTime, uWind: sway.uWind, uStr: sway.uStr, uScale: { value: 300 } },
+      vertexShader: `attribute float phase; uniform float uTime; uniform vec2 uWind; uniform float uStr; uniform float uScale; varying float vA;
+        void main(){
+          vec3 p = position; float t = uTime + phase;
+          p.y = mod(p.y - t * 1.1, 22.0) - 1.0;                                   // about a yard a second, looping
+          p.xz += uWind * mod(t * (0.6 + uStr), 40.0) - uWind * 20.0;             // carried along on the wind
+          p.x += sin(t * 1.3 + phase) * 0.35; p.z += cos(t * 1.1 + phase * 1.7) * 0.35; // and tumbling
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(uScale * 0.11 / -mv.z, 1.5, 9.0);
+          vA = smoothstep(0.0, 1.5, p.y + 0.5) * smoothstep(40.0, 15.0, -mv.z);  // melt at the water, fade far off
+        }`,
+      fragmentShader: `varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.15, length(d)) * vA * 0.9; gl_FragColor = vec4(vec3(0.96, 0.97, 1.0) * a, a); }`,
+      transparent: true, depthWrite: false, premultipliedAlpha: true, fog: false,
+    });
+    flakes = new THREE.Points(g, m); flakes.frustumCulled = false; flakes.renderOrder = 5;
+    W3.flakeMat = m; groups.fg.add(flakes);
+  } else W3.flakeMat = null;
 
   // the kayak: you sit in the cockpit, the bow points out at the decoys
   {
@@ -692,6 +843,7 @@ function resizeRenderers() {
   const hfov = Wpx < Hpx ? 62 : 80;
   camera.fov = clamp(2 * Math.atan(Math.tan(hfov * DEG / 2) / camera.aspect) / DEG, 34, 70);
   camera.updateProjectionMatrix();
+  if (W3.flakeMat) W3.flakeMat.uniforms.uScale.value = (Hpx / 2) / Math.tan(camera.fov * DEG / 2) * pr;
 }
 W3.resize = function (w, h, dpr) { Wpx = w; Hpx = h; DPRv = dpr; resizeRenderers(); };
 W3.setQuality = function (q) { W3.quality = q; resizeRenderers(); };
