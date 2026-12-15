@@ -2750,6 +2750,28 @@
   // hard-edged colour blocks (paint masks on a moulded body)
   const step = (smooth, e, x) => smooth(e - 0.06, e + 0.06, x);
   const box = (smooth, a, b, x, s) => smooth(a - s, a + s, x) * (1 - smooth(b - s, b + s, x));
+  // Modern decoys are painted like the real bird: matte paint, scalloped feathers on hens, fine wavy
+  // "vermiculation" lines on drake sides. x runs along the body in inches, d around it (0 = top of the back).
+  // feathers: rows of overlapping feathers, rounded end toward the tail. Returns { core, edge } (0..1):
+  // core = the dark feather centre, edge = the light fringe around it.
+  function feathers(c, x, d, size) {
+    const fl = size || 1.7, fw = fl * 0.72, v = d * 6.2; // d is an angle; about 6 in of girth per radian
+    const row = Math.floor(v / fw), off = (row & 1) * 0.5 * fl;
+    const cell = Math.floor((x + off) / fl), jit = (c.nz(row * 3.1, cell * 1.7) - 0.5) * 0.35, vary = c.nz(row * 5.3 + 2, cell * 2.9 + 7); // no two feathers alike
+    const fx = (((x + off) / fl) % 1 + 1) % 1, fy = v / fw - row;
+    // each feather: an oval tucked under the one ahead of it, so only its rounded back end shows
+    const ex = (fx - 0.62 - jit) / 0.62, ey = (fy - 0.5) / 0.5, t = Math.hypot(ex, ey), back = c.smooth(0.25, -0.35, ex);
+    const sm = c.smooth;
+    const streak = c.nz(x * 0.6, d * 30);                          // fine shaft streaks break up the even scales
+    return { core: (1 - sm(0.45, 0.9, t)) * (0.3 + 0.7 * vary) * (0.7 + 0.5 * streak), edge: sm(0.78, 0.88, t) * (1 - sm(0.94, 1.04, t)) * back * (0.25 + 0.75 * vary) };
+  }
+  // vermiculation: thin wavy dark lines across the sides
+  function vermic(c, x, d) {
+    const w = Math.sin(x * 5.2 + c.nz(x * 0.7, d * 5) * 7 + Math.sin(d * 23) * 1.4);
+    return c.smooth(0.72, 0.95, w) * (0.75 + c.nz(x * 2, d * 9) * 0.5);
+  }
+  // small, slow unevenness in the paint so big colour blocks don't look like flat plastic
+  const mottle = (c, x, d, col, k) => col.map(v => v * (1 + (c.nz(x * 0.45 + 9, d * 3.1) - 0.5) * (k || 0.12)));
 
   // ---------------- mallard ----------------
   define('decoy_mallard', { head: 1.08 }, {
@@ -2757,12 +2779,16 @@
       eye: '#1a120c',
       zone: k => (x, d, th, c) => {
         const { smooth, mixc, C } = c;
-        let col = C('#bdbcb6'), gl = 0.5;                                                  // light grey sides
+        let col = C('#b9b8b0'), gl = 0.18;                                                 // pale grey sides, matte paint
+        col = mixc(col, C('#8a8980'), vermic(c, x, d) * 0.55);                             // fine wavy lines on the sides
         col = mixc(col, C('#5a4f45'), 1 - step(smooth, 0.82, d));                           // dark back
         col = mixc(col, C('#6e6153'), box(smooth, -12.5, 3.5, x, 0.06) * box(smooth, 0.7, 1.08, d, 0.02)); // folded wing
-        col = mixc(col, C('#6a2a17'), step(smooth, 8.6 + 0.5 * Math.cos(d), x));         // chestnut chest
+        { const f = feathers(c, x, d, 2.0); col = mixc(col, C('#8a7a66'), f.edge * 0.5 * (1 - step(smooth, 1.05, d)) * step(smooth, -13.5, x) * (1 - step(smooth, 8.4, x))); } // feather edges on the back
+        { const ch = step(smooth, 8.6 + 0.5 * Math.cos(d), x), f = feathers(c, x, d, 1.2);
+          col = mixc(col, mixc(C('#6a2a17'), C('#4a1c10'), f.core * 0.35), ch); }               // chestnut chest
         col = mixc(col, C('#f1f0ea'), box(smooth, k.ring - 0.45, k.ring + 0.15, x, 0.05));    // white ring
-        const head = step(smooth, k.ring + 0.15, x); col = mixc(col, C('#1a5a28'), head); gl += head * 0.2;
+        const head = step(smooth, k.ring + 0.15, x);                                        // flocked green head: soft sheen
+        col = mixc(col, mixc(C('#1d4a26'), C('#2c6b3a'), c.nz(x * 0.8, d * 2.4) * 0.7 + (1 - smooth(0.2, 1.4, d)) * 0.3), head); gl = c.lerp(gl, 0.1, head);
         col = mixc(col, C('#141414'), 1 - step(smooth, -14.6, x));                          // black stern
         col = mixc(col, C('#f1f0ea'), box(smooth, -15.4, -14.6, x, 0.05) * step(smooth, 0.9, d)); // white stripe
         col = mixc(col, C('#f1f0ea'), 1 - step(smooth, -19.6, x));                         // white tail paddle
@@ -2774,13 +2800,15 @@
       eye: '#1a120c',
       zone: k => (x, d, th, c) => {
         const { smooth, mixc, C } = c;
-        let col = C('#9a7550'), gl = 0.48;                                                 // plain tan-brown
+        let col = C('#8e7254'), gl = 0.16;                                                 // mottled brown, matte
         col = mixc(col, C('#6b4e33'), 1 - step(smooth, 0.82, d));                           // darker back
         col = mixc(col, C('#7c5c3d'), box(smooth, -12.5, 3.5, x, 0.06) * box(smooth, 0.7, 1.08, d, 0.02));
+        { const body = 1 - step(smooth, k.ring - 0.6, x), f = feathers(c, x, d, 2.1);       // scalloped feathers: dark centres, buff edges
+          col = mixc(col, C('#56402f'), f.core * 0.7 * body); col = mixc(col, C('#c4a47c'), f.edge * 0.75 * body); }
         // a bold painted speculum: blue bar with white edges
         col = mixc(col, C('#f1f0ea'), box(smooth, -6.8, -1.6, x, 0.05) * box(smooth, 0.94, 1.08, d, 0.012));
         col = mixc(col, C('#2a44a8'), box(smooth, -6.4, -2.0, x, 0.05) * box(smooth, 0.965, 1.055, d, 0.012));
-        const head = step(smooth, k.ring - 0.6, x); col = mixc(col, C('#b08f68'), head);
+        const head = step(smooth, k.ring - 0.6, x); col = mixc(col, mixc(C('#b09070'), C('#7d6248'), smooth(0.5, 0.9, c.nz(x * 3.5, d * 14))), head); // streaky buff face
         col = mixc(col, C('#4e3826'), head * (1 - step(smooth, c.eye.d - 0.3, d)));            // dark crown
         col = mixc(col, C('#4e3826'), head * box(smooth, c.eye.d - 0.06, c.eye.d + 0.06, d, 0.015) * step(smooth, c.eye.x - 2.6, x)); // eye line
         return [col, gl];
@@ -2792,17 +2820,20 @@
   // ---------------- divers: dark chest and stern, light sides ----------------
   const diverDrake = (body, back, head, headGloss) => k => (x, d, th, c) => {
     const { smooth, mixc, C } = c;
-    let col = C(body), gl = 0.5;
+    let col = C(body), gl = 0.18;
     col = mixc(col, C(back), 1 - step(smooth, 0.8, d));
+    col = mixc(col, mixc(col, [70, 70, 68], 0.6), vermic(c, x, d) * (0.25 + 0.45 * (1 - step(smooth, 1.0, d)))); // vermiculated back and sides
     col = mixc(col, C('#141414'), step(smooth, 8.2 + 0.5 * Math.cos(d), x));              // black chest
-    const h = step(smooth, k.ring - 0.6, x); col = mixc(col, C(head), h); gl += h * (headGloss || 0.15);
+    const h = step(smooth, k.ring - 0.6, x); col = mixc(col, mottle(c, x, d, C(head), 0.25), h); gl = c.lerp(gl, 0.1 + (headGloss || 0.15) * 0.4, h);
     col = mixc(col, C('#141414'), 1 - step(smooth, -14.4, x));                              // black stern and paddle
     return [col, gl];
   };
   const diverHen = (body, back, head, face) => k => (x, d, th, c) => {
     const { smooth, mixc, C } = c;
-    let col = C(body), gl = 0.48;
+    let col = mottle(c, x, d, C(body)), gl = 0.16;
     col = mixc(col, C(back), 1 - step(smooth, 0.8, d));
+    { const f = feathers(c, x, d, 1.6), b = 1 - step(smooth, k.ring - 0.6, x);           // soft feather edges
+      col = mixc(col, mixc(col, [40, 30, 24], 0.5), f.core * 0.4 * b); col = mixc(col, mixc(col, [220, 205, 180], 0.35), f.edge * 0.5 * b); }
     const h = step(smooth, k.ring - 0.6, x); col = mixc(col, C(head), h);
     if (face) col = mixc(col, C(face), step(smooth, k.billBase - 0.9, x) * box(smooth, 0.9, 2.3, d, 0.04));
     return [col, gl];

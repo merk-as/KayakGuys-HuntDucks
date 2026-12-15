@@ -99,7 +99,7 @@
     }
     for (const q of placed) decoys.push({ X: q.X, Z: q.Z, hen: r() < 0.38, ph: r() * 6.28 });
     const set = decoySet(G.hunt);
-    decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = wind * (62 + (r() - 0.5) * 36); });
+    decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = wind * (60 + (r() - 0.5) * 50); }); // each swings a little differently on its anchor
     decoys.push({ X: hole.X, Z: hole.Z, jerk: true, ph: 0 });
     decoys.sort((a, b) => b.Z - a.Z);
   }
