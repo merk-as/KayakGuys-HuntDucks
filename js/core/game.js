@@ -88,7 +88,7 @@
     const dk = (X, Z) => { const p = project(X, 0, Z); return { sx: p.sx, sy: p.sy, L: lenPx({ sizeIn: 23 }, Math.hypot(X, Z)) * DECOY_K * WATER_K }; };
     const placed = [];
     for (let tries = 0; placed.length < 9 && tries < 2500; tries++) {
-      const Z = lerp(15, 34, Math.pow(r(), 0.8));
+      const Z = placed.length < 2 ? lerp(10.5, 13, r()) : lerp(15, 34, Math.pow(r(), 0.8)); // two close in, where you can see the paint
       const X = (r() - 0.5) * Z * 0.7;
       const ldx = (X - hole.X) / (0.16 * Z), ldz = (Z - hole.Z) / 4.5;
       if (ldx * ldx + ldz * ldz < 1) continue; // keep the hole open

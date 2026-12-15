@@ -1556,7 +1556,7 @@
   function paintDecoyBody(M, pl) {
     const P = D3.profile(M.body), W = Math.round(1024 * (D3.TEXK || 1)), Hh = Math.round(512 * (D3.TEXK || 1)), Sf = new D3.Surface(W, Hh);
     const x0 = P.x0, x1 = P.x1, KU = W / (x1 - x0), seed = hashStr(M.id + pl.sex + 'decoy'), nz = makeNoise(seed), eye = eyeSpot(M, P);
-    const c = { C: hex, smooth, mixc, lerp, clamp, eye, P, M, nz, k: M.k || {} };
+    const tmp = [0, 0, 0], c = { C: hex, smooth, mixc, lerp, clamp, eye, P, M, nz, k: M.k || {}, at: (x, th) => D3.secPoint(P, x, th, tmp) }; // at(): the unbent body point, for masks drawn in side view
     const img = Sf.a.createImageData(W, Hh), D = img.data, mimg = Sf.m.createImageData(W, Hh), MD = mimg.data;
     const eyeC = hex(pl.eye || '#1a1410'), eyeR = (M.eyeR || 0.4) * 1.05;
     for (let py = 0; py < Hh; py++) {
@@ -1593,7 +1593,12 @@
       if (ring && u > (b.ringU || 0.72) - 0.05 && u < (b.ringU || 0.72) + 0.02) c = ring;
       else if (b.tipBlack && u > (b.ringU || 0.72) + 0.02) c = tip;
       else if (u > 0.9) c = nail;
-      for (let py = 0; py < Hh; py++) { const i = (py * W + px) * 4; out.alb.set([c[0], c[1], c[2], 255], i); out.mat.set([0, (b.gloss == null ? 0.55 : b.gloss) * 255, 0, 128], i); }
+      for (let py = 0; py < Hh; py++) {
+        const v = (py + 0.5) / Hh, i = (py * W + px) * 4;
+        // hen: a dark saddle across the top of the bill
+        const cc = b.saddle && u > 0.22 && u < 0.82 && (v < 0.2 || v > 0.8) ? hex(b.saddle) : c;
+        out.alb.set([cc[0], cc[1], cc[2], 255], i); out.mat.set([0, (b.gloss == null ? 0.55 : b.gloss) * 255, 0, 128], i);
+      }
     }
     return out;
   }
@@ -2701,69 +2706,90 @@
   const D3 = G.D3;
   const STUB_WING = { ws: 1, cs: 1, hand: 1.07 };
 
-  // stations [x, yc, half-width, top, bottom, squareness]; x from the tail paddle to the face
+  // Shape matched to modern full-body mallard decoys (Avian-X, GHG, Dakota): a deep, chunky body that sits
+  // high on the water, a round chest, a tail that sweeps up at the back, a short thick neck and a long
+  // head with a sloping forehead and a long flat bill.
+  // stations [x, yc, half-width, top, bottom, squareness]; x from the tail tip to the face (cm)
   const HULL = [
-    [-21.6, 2.9, 2.6, 0.75, 0.75, 3.4],   // squared tail paddle, tipped up
-    [-20.2, 2.3, 3.2, 0.95, 1.0, 3.2],
-    [-17.8, 1.3, 4.6, 1.9, 2.2, 2.7],     // rump
-    [-15.0, 0.8, 6.4, 3.6, 4.6, 2.5],
-    [-11.0, 0.5, 7.8, 4.5, 5.8, 2.45],
-    [-5.0, 0.4, 8.4, 4.9, 6.3, 2.45],
-    [1.0, 0.5, 8.5, 5.0, 6.4, 2.45],
-    [6.0, 0.9, 7.9, 4.9, 6.3, 2.4],
-    [9.5, 1.8, 6.4, 4.5, 5.6, 2.3],      // round chest
-    [12.0, 2.9, 4.4, 3.8, 4.3, 2.1],
-    [14.0, 3.4, 3.6, 3.5, 3.6, 2.0],      // neck
-    [16.5, 3.7, 3.4, 3.4, 3.3, 2.0],
-    [18.6, 3.9, 3.7, 3.8, 3.5, 2.0],      // head
-    [21.0, 4.1, 3.9, 4.1, 3.6, 2.0],
-    [23.4, 3.9, 3.5, 3.7, 3.2, 2.0],
-    [25.3, 3.3, 2.5, 2.7, 2.4, 2.0],
-    [26.3, 2.9, 1.6, 1.7, 1.6, 2.0],
+    [-23.4, 5.6, 1.1, 0.35, 0.4, 2.6],    // tail tip, swept up
+    [-22.0, 4.7, 2.2, 0.65, 0.8, 2.8],
+    [-20.2, 3.5, 3.6, 1.3, 1.8, 2.8],
+    [-17.8, 2.3, 5.4, 2.7, 3.8, 2.6],     // rump
+    [-14.5, 1.4, 7.1, 4.2, 5.7, 2.5],
+    [-10.0, 1.0, 8.2, 5.1, 6.6, 2.45],
+    [-4.0, 0.9, 8.7, 5.5, 7.0, 2.45],
+    [2.0, 0.9, 8.7, 5.5, 7.0, 2.45],
+    [6.5, 1.0, 8.0, 5.3, 6.9, 2.4],
+    [9.5, 1.4, 6.6, 4.9, 6.4, 2.3],       // round chest
+    [11.6, 2.5, 4.6, 3.8, 4.6, 2.1],
+    [13.2, 3.2, 3.1, 2.8, 2.9, 2.0],      // neck
+    [15.6, 3.3, 2.7, 2.6, 2.6, 2.0],
+    [17.8, 3.3, 2.8, 2.7, 2.7, 2.0],
+    [19.6, 3.5, 3.0, 3.0, 2.8, 2.0],      // back of the head
+    [21.8, 3.8, 3.2, 3.5, 2.9, 2.0],      // crown
+    [24.2, 3.7, 3.0, 3.3, 2.7, 2.0],
+    [26.2, 3.3, 2.4, 2.6, 2.3, 2.0],      // face: the forehead slopes down into the bill
+    [27.6, 2.8, 1.7, 1.7, 1.7, 2.0],
   ];
-  const K = { neckBase: 13.0, headStart: 18.2, headEnd: 26.3, billBase: 25.3, eyeX: 22.4, ring: 15.6 };
-  // broad, flat moulded bill
+  const K = { neckBase: 11.6, headStart: 18.6, headEnd: 27.6, billBase: 27.4, eyeX: 23.4, ring: 15.0 };
+  // long, flat bill that droops a little at the tip
   const billRows = (L, Wd) => [
-    [25.3, 2.9, 1.9 * Wd, 1.3, 1.1, 2.6],
-    [25.3 + 1.5 * L, 2.7, 1.95 * Wd, 1.0, 0.75, 2.9],
-    [25.3 + 3.4 * L, 2.5, 1.85 * Wd, 0.75, 0.55, 3.0],
-    [25.3 + 4.8 * L, 2.38, 1.6 * Wd, 0.6, 0.45, 3.0],
-    [25.3 + 5.4 * L, 2.34, 1.15 * Wd, 0.45, 0.35, 2.6],
+    [27.3, 2.7, 1.6 * Wd, 1.25, 1.0, 2.6],
+    [27.3 + 1.8 * L, 2.42, 1.72 * Wd, 0.9, 0.6, 2.9],
+    [27.3 + 3.8 * L, 2.18, 1.72 * Wd, 0.62, 0.44, 3.0],
+    [27.3 + 5.4 * L, 2.0, 1.5 * Wd, 0.48, 0.36, 3.0],
+    [27.3 + 6.1 * L, 1.96, 1.05 * Wd, 0.36, 0.28, 2.6],
   ];
-  // neck straight up, head level again: bend the finished mesh (D3.bendMesh)
-  const BEND = { a: 9.6, b: 14.8, c: 15.6, d: 19.6, up: 96, down: -96 }; // neck leans back a little so the head sits over the chest
+  // neck up, head level again: bend the finished mesh (D3.bendMesh)
+  const BEND = { a: 10.2, b: 13.4, c: 17.0, d: 20.2, up: 82, down: -82 };
 
-  // scale a hull's head (bigger heads read more "toy" and help at a distance)
-  const withHead = (s) => HULL.map(r => r[0] >= 17 ? [r[0], r[1], r[2] * s, r[3] * s, r[4] * s, r[5]] : r.slice());
+  // scale a hull's head (bigger heads read better at a distance)
+  const withHead = (s) => HULL.map(r => r[0] >= 18 ? [r[0], r[1], r[2] * s, r[3] * s, r[4] * s, r[5]] : r.slice());
 
   function define(id, opts, plumage) {
     const pl = {};
     for (const sex in plumage) pl[sex] = Object.assign({ decoy: { plastic: true, zone: plumage[sex].zone(K) } }, plumage[sex]);
     D3.defineSpecies(id, {
-      sizeIn: 18, hz: 0, body: withHead(opts.head || 1.06), bill: billRows(opts.billL || 1, opts.billW || 1), k: K,
+      sizeIn: 18, hz: 0, body: withHead(opts.head || 1.0), bill: billRows(opts.billL || 1, opts.billW || 1), k: K,
       tailBase: [-20, 2.0], tailBaseW: 2.0, tailLen: 1.0, noTail: true, bend: BEND,
-      eyeX: K.eyeX, eyeH: 0.42, eyeR: 0.5, wing: STUB_WING, plumage: pl,
+      eyeX: K.eyeX, eyeH: 0.4, eyeR: 0.48, wing: STUB_WING, plumage: pl,
     });
-    const S = D3.SPECIES[id]; S.modelLen = 53; // tail paddle to bill tip, before the neck is bent up
+    const S = D3.SPECIES[id]; S.modelLen = 57; // tail tip to bill tip, before the neck is bent up
   }
 
   // hard-edged colour blocks (paint masks on a moulded body)
   const step = (smooth, e, x) => smooth(e - 0.06, e + 0.06, x);
   const box = (smooth, a, b, x, s) => smooth(a - s, a + s, x) * (1 - smooth(b - s, b + s, x));
-  // Modern decoys are painted like the real bird: matte paint, scalloped feathers on hens, fine wavy
-  // "vermiculation" lines on drake sides. x runs along the body in inches, d around it (0 = top of the back).
-  // feathers: rows of overlapping feathers, rounded end toward the tail. Returns { core, edge } (0..1):
-  // core = the dark feather centre, edge = the light fringe around it.
+  // feathers: rows of overlapping feathers, rounded end toward the tail. Returns { core, edge } (0..1).
   function feathers(c, x, d, size) {
     const fl = size || 1.7, fw = fl * 0.72, v = d * 6.2; // d is an angle; about 6 in of girth per radian
     const row = Math.floor(v / fw), off = (row & 1) * 0.5 * fl;
-    const cell = Math.floor((x + off) / fl), jit = (c.nz(row * 3.1, cell * 1.7) - 0.5) * 0.35, vary = c.nz(row * 5.3 + 2, cell * 2.9 + 7); // no two feathers alike
+    const cell = Math.floor((x + off) / fl), jit = (c.nz(row * 3.1, cell * 1.7) - 0.5) * 0.35, vary = c.nz(row * 5.3 + 2, cell * 2.9 + 7);
     const fx = (((x + off) / fl) % 1 + 1) % 1, fy = v / fw - row;
-    // each feather: an oval tucked under the one ahead of it, so only its rounded back end shows
     const ex = (fx - 0.62 - jit) / 0.62, ey = (fy - 0.5) / 0.5, t = Math.hypot(ex, ey), back = c.smooth(0.25, -0.35, ex);
-    const sm = c.smooth;
-    const streak = c.nz(x * 0.6, d * 30);                          // fine shaft streaks break up the even scales
+    const sm = c.smooth, streak = c.nz(x * 0.6, d * 30);
     return { core: (1 - sm(0.45, 0.9, t)) * (0.3 + 0.7 * vary) * (0.7 + 0.5 * streak), edge: sm(0.78, 0.88, t) * (1 - sm(0.94, 1.04, t)) * back * (0.25 + 0.75 * vary) };
+  }
+  // Hen decoy paint: each body feather is moulded and painted as a dark brown "V" (two nested chevrons
+  // pointing at the head) on a tan base. u along the body, v around it; L, H = feather length and height.
+  function chevrons(c, x, v, L, H) {
+    // rows wander a little so the pattern never looks like a grid
+    v += (c.nz(x * 0.25, 3.3) - 0.5) * H * 0.8;
+    const row = Math.floor(v / H), off = (row & 1) * 0.5 + c.nz(row * 1.9, 0.5) * 0.3;
+    const cx = x / L + off, cell = Math.floor(cx), u = cx - cell, w = (v / H - row) * 2 - 1;
+    const r1 = c.nz(row * 7.1 + 3, cell * 3.7), r2 = c.nz(row * 2.3, cell * 5.9 + 11);
+    // V with its point toward the tail (u = 0 is the rear of the cell); arms run forward into the next cell
+    const tip = 0.18 + (r1 - 0.5) * 0.14, aw = Math.abs(w), arm = 0.55 + r2 * 0.2;
+    const d1 = Math.abs(u - (tip + arm * aw * aw * 0.6 + arm * aw * 0.4)), d2 = Math.abs(u - (tip + 0.34 + arm * aw * 0.7));
+    const lim = c.smooth(1.05, 0.8, aw), th1 = 0.1 + r2 * 0.05, th2 = 0.07 + r1 * 0.04;
+    const shaft = c.smooth(0.12, 0.05, aw) * c.smooth(tip + 0.1, tip + 0.2, u) * c.smooth(0.95, 0.75, u) * 0.6; // dark shaft streak
+    return Math.max(c.smooth(th1, th1 * 0.5, d1), c.smooth(th2, th2 * 0.5, d2) * (0.4 + r1 * 0.6), shaft) * lim;
+  }
+  // small dark dashes (lower flanks and chest of the hen)
+  function dashes(c, x, v, L, H) {
+    const row = Math.floor(v / H), off = (row & 1) * 0.5, cx = x / L + off, cell = Math.floor(cx), u = cx - cell - 0.5, w = (v / H - row) - 0.5;
+    const r = c.nz(row * 4.3, cell * 2.1 + 5);
+    return c.smooth(0.26, 0.18, Math.hypot(u * 1.0, w * 1.6)) * (0.6 + r * 0.4);
   }
   // vermiculation: thin wavy dark lines across the sides
   function vermic(c, x, d) {
@@ -2773,47 +2799,102 @@
   // small, slow unevenness in the paint so big colour blocks don't look like flat plastic
   const mottle = (c, x, d, col, k) => col.map(v => v * (1 + (c.nz(x * 0.45 + 9, d * 3.1) - 0.5) * (k || 0.12)));
 
+  // The folded wing, seen from the side: a long panel over the upper body from the shoulder back over the
+  // rump. wingLow(x) is the height of its lower edge. Returns 0..1 coverage.
+  function wingLow(x, sm) { return 1.9 + 2.0 * sm(-1.5, 8.0, x) + 0.8 * sm(-9, -17, x); }
+  function wingMask(c, x, y, d) {
+    const sm = c.smooth, low = wingLow(x, sm);
+    return sm(low - 0.12, low + 0.12, y) * sm(8.0, 6.6, x) * sm(-18.6, -17.4, x) * (d < 1.9 ? 1 : 0);
+  }
+  // the wing is moulded proud of the body: a soft shadow under its edge and a lighter lip along it
+  function wingRelief(c, x, y, d, col) {
+    const sm = c.smooth, low = wingLow(x, sm), along = sm(8.0, 6.6, x) * sm(-18.6, -17.4, x) * (d < 1.9 ? 1 : 0);
+    const sh = sm(low - 0.7, low - 0.05, y) * sm(low + 0.02, low - 0.08, y), lip = sm(low - 0.02, low + 0.1, y) * sm(low + 0.4, low + 0.15, y);
+    return c.mixc(c.mixc(col, col.map(v => v * 0.62), sh * along * 0.85), col.map(v => Math.min(255, v * 1.25 + 8)), lip * along * 0.6);
+  }
+  // blue speculum with white bars, peeking out under the rear of the folded wing
+  function speculum(c, x, y, col) {
+    const sm = c.smooth, low = wingLow(x, sm), C = c.C, along = sm(-12.6, -12.0, x) * sm(-6.6, -7.4, x);
+    const inBand = sm(low - 1.35, low - 1.2, y) * sm(low + 0.05, low - 0.05, y) * along;
+    if (inBand <= 0) return col;
+    const t = (low - y) / 1.3; // 0 at the wing edge, 1 at the bottom of the band
+    const bar = sm(0.12, 0.2, t) * sm(0.84, 0.76, t);
+    return c.mixc(col, c.mixc(C('#d8d6d0'), C('#1e2f7a'), bar), inBand);
+  }
+
   // ---------------- mallard ----------------
-  define('decoy_mallard', { head: 1.08 }, {
+  define('decoy_mallard', { head: 1.0 }, {
     drake: {
       eye: '#1a120c',
       zone: k => (x, d, th, c) => {
-        const { smooth, mixc, C } = c;
-        let col = C('#b9b8b0'), gl = 0.18;                                                 // pale grey sides, matte paint
-        col = mixc(col, C('#8a8980'), vermic(c, x, d) * 0.55);                             // fine wavy lines on the sides
-        col = mixc(col, C('#5a4f45'), 1 - step(smooth, 0.82, d));                           // dark back
-        col = mixc(col, C('#6e6153'), box(smooth, -12.5, 3.5, x, 0.06) * box(smooth, 0.7, 1.08, d, 0.02)); // folded wing
-        { const f = feathers(c, x, d, 2.0); col = mixc(col, C('#8a7a66'), f.edge * 0.5 * (1 - step(smooth, 1.05, d)) * step(smooth, -13.5, x) * (1 - step(smooth, 8.4, x))); } // feather edges on the back
-        { const ch = step(smooth, 8.6 + 0.5 * Math.cos(d), x), f = feathers(c, x, d, 1.2);
-          col = mixc(col, mixc(C('#6a2a17'), C('#4a1c10'), f.core * 0.35), ch); }               // chestnut chest
-        col = mixc(col, C('#f1f0ea'), box(smooth, k.ring - 0.45, k.ring + 0.15, x, 0.05));    // white ring
-        const head = step(smooth, k.ring + 0.15, x);                                        // flocked green head: soft sheen
-        col = mixc(col, mixc(C('#1d4a26'), C('#2c6b3a'), c.nz(x * 0.8, d * 2.4) * 0.7 + (1 - smooth(0.2, 1.4, d)) * 0.3), head); gl = c.lerp(gl, 0.1, head);
-        col = mixc(col, C('#141414'), 1 - step(smooth, -14.6, x));                          // black stern
-        col = mixc(col, C('#f1f0ea'), box(smooth, -15.4, -14.6, x, 0.05) * step(smooth, 0.9, d)); // white stripe
-        col = mixc(col, C('#f1f0ea'), 1 - step(smooth, -19.6, x));                         // white tail paddle
+        const { smooth, mixc, C } = c, y = c.at(x, th)[1];
+        let col = mixc(C('#acaca8'), C('#8e8d89'), smooth(-1, -4, y)), gl = 0.08;           // pale grey flanks, a touch darker low down
+        col = mixc(col, mixc(col, C('#6d6c68'), 0.5), vermic(c, x * 1.6, d * 1.6) * 0.16);              // fine wavy lines on the sides
+        // folded wing: tan-grey at the shoulder, dark brown at the long tertials and primaries over the rump
+        const wm = wingMask(c, x, y, d);
+        if (wm > 0) {
+          let w = mixc(C('#7a6856'), C('#4c3f34'), smooth(1, -9, x));
+          w = mixc(w, C('#2e2823'), smooth(-6, -13, x) * smooth(3.2, 4.6, y + (x + 13) * 0.08));   // dark primaries on top at the rear
+          // long tertial and scapular feathers lying along the body: thin pale edges, darker centres
+          const lv = y * 1.6 + (x - 8) * 0.07, li = Math.floor(lv), lf = lv - li, lr = c.nz(li * 3.7, 1.1);
+          w = mixc(w, mixc(w, C('#2e2620'), 0.35), smooth(0.35, 0.6, lf) * smooth(1, 0.8, lf) * (0.4 + 0.6 * lr) * smooth(7, 4, x) * smooth(0.55, 0.9, d) * 0.7);
+          w = mixc(w, mixc(w, C('#c9b8a0'), 0.6), smooth(0.9, 0.97, lf) * smooth(7, 4, x) * smooth(0.55, 0.9, d) * 0.5);
+          w = mixc(w, C('#8f7e6a'), smooth(1.5, 5.5, x) * smooth(3.6, 5.0, y) * 0.45);              // pale scapulars
+          col = mixc(col, w, wm);
+        }
+        col = wingRelief(c, x, y, d, col);
+        col = mixc(col, C('#4b4036'), smooth(0.4, 0.15, d) * smooth(-17, -15, x) * smooth(6, 3, x) * 0.6); // dark line down the back between the wings
+        col = speculum(c, x, y, col);
+        // chest: dark purple-brown, from the ring down to a rounded edge at the front of the flank
+        const chestX = 7.0 + 0.09 * (y - 1.5) * (y - 1.5);                                 // rounded front edge, the wing tucks under it
+        const ch = smooth(chestX - 0.12, chestX + 0.12, x);
+        col = mixc(col, mixc(C('#3f2620'), C('#2e1d1a'), smooth(4, -3, y)), ch); gl = c.lerp(gl, 0.2, ch);
+        col = mixc(col, C('#3f2620'), step(smooth, 9.5, x) * (1 - step(smooth, k.ring - 0.35, x)));
+        col = mixc(col, C('#ecebe6'), box(smooth, k.ring - 0.35, k.ring + 0.25, x, 0.05));      // white neck ring
+        // green head: a little lighter and glossier on the crown and cheek, darker at the back of the neck
+        const head = step(smooth, k.ring + 0.25, x);
+        const g = mixc(mixc(C('#154824'), C('#2b6e38'), smooth(19, 23, x) * 0.7 + c.nz(x * 0.6, d * 2.2) * 0.3), C('#0e2d17'), smooth(1.6, 2.6, d) * 0.6);
+        col = mixc(col, g, head); gl = c.lerp(gl, 0.32, head);
+        // black rump and the white tail
+        const rump = smooth(-15.2, -15.8, x - (y - 2) * 0.25);
+        col = mixc(col, C('#e6e4de'), box(smooth, -15.8, -15.2, x - (y - 2) * 0.25, 0.08) * (1 - wm) * smooth(3.5, 2.5, y)); // white band between flank and rump
+        col = mixc(col, C('#151515'), rump * (1 - wm * smooth(-17.5, -16.5, x)));
+        col = mixc(col, mixc(C('#dcdad4'), C('#b5b2ab'), smooth(-23, -21.5, x)), smooth(-20.6, -21.2, x) * smooth(0.35, 0.6, d)); // white tail under black coverts
         return [col, gl];
       },
-      bill: { base: '#e8b020', nail: '#e8b020', gloss: 0.6 },
+      bill: { base: '#d3b13d', nail: '#7d6a2a', gloss: 0.5 },
     },
     hen: {
       eye: '#1a120c',
       zone: k => (x, d, th, c) => {
-        const { smooth, mixc, C } = c;
-        let col = C('#8e7254'), gl = 0.16;                                                 // mottled brown, matte
-        col = mixc(col, C('#6b4e33'), 1 - step(smooth, 0.82, d));                           // darker back
-        col = mixc(col, C('#7c5c3d'), box(smooth, -12.5, 3.5, x, 0.06) * box(smooth, 0.7, 1.08, d, 0.02));
-        { const body = 1 - step(smooth, k.ring - 0.6, x), f = feathers(c, x, d, 2.1);       // scalloped feathers: dark centres, buff edges
-          col = mixc(col, C('#56402f'), f.core * 0.7 * body); col = mixc(col, C('#c4a47c'), f.edge * 0.75 * body); }
-        // a bold painted speculum: blue bar with white edges
-        col = mixc(col, C('#f1f0ea'), box(smooth, -6.8, -1.6, x, 0.05) * box(smooth, 0.94, 1.08, d, 0.012));
-        col = mixc(col, C('#2a44a8'), box(smooth, -6.4, -2.0, x, 0.05) * box(smooth, 0.965, 1.055, d, 0.012));
-        const head = step(smooth, k.ring - 0.6, x); col = mixc(col, mixc(C('#b09070'), C('#7d6248'), smooth(0.5, 0.9, c.nz(x * 3.5, d * 14))), head); // streaky buff face
-        col = mixc(col, C('#4e3826'), head * (1 - step(smooth, c.eye.d - 0.3, d)));            // dark crown
-        col = mixc(col, C('#4e3826'), head * box(smooth, c.eye.d - 0.06, c.eye.d + 0.06, d, 0.015) * step(smooth, c.eye.x - 2.6, x)); // eye line
+        const { smooth, mixc, C } = c, y = c.at(x, th)[1], v = d * 6.2;
+        let col = mixc(C('#735a44'), C('#867059'), smooth(1, -4, y)), gl = 0.08;             // tan-brown, paler low on the flanks
+        const body = 1 - step(smooth, k.ring - 0.8, x);
+        // flank and back feathers: bold dark chevrons, small dashes low on the sides and the chest
+        const low = smooth(-0.6, -2.4, y) + smooth(7.0, 9.5, x) * 0.8;
+        const chev = chevrons(c, x, v, 2.2, 1.45), dash = dashes(c, x, v, 1.0, 0.75);
+        col = mixc(col, C('#2a1c14'), (chev * (1 - Math.min(1, low)) + dash * Math.min(1, low) * 0.85) * 0.92 * body);
+        // folded wing: darker, with long feathers edged in buff and the same chevrons
+        const wm = wingMask(c, x, y, d);
+        if (wm > 0) {
+          let w = mixc(C('#6e5038'), C('#4f3827'), smooth(-2, -12, x));
+          const ch2 = chevrons(c, x + 0.7, v + 0.4, 2.6, 1.6);
+                    w = mixc(w, C('#2e2016'), ch2 * 0.9);
+          col = mixc(col, w, wm);
+        }
+        col = wingRelief(c, x, y, d, col);
+        col = speculum(c, x, y, col);
+        col = mixc(col, C('#c9b897'), smooth(-20.6, -21.6, x) * 0.8);                                   // pale buff tail edge
+        // head: buff-brown with fine streaks, dark crown, dark line through the eye, paler cheek and throat
+        const head = step(smooth, k.ring - 0.8, x);
+        let hc = mixc(C('#8e7458'), C('#64503a'), smooth(0.55, 0.85, c.nz(x * 3.2, d * 16)) * 0.6);
+        hc = mixc(hc, C('#a68e72'), smooth(1.4, 2.2, d) * smooth(19, 22, x));                     // paler cheek and throat
+        hc = mixc(hc, C('#4b3524'), (1 - smooth(c.eye.d - 0.38, c.eye.d - 0.24, d)) * smooth(18, 20, x)); // dark crown
+        hc = mixc(hc, C('#4b3524'), box(smooth, c.eye.d - 0.07, c.eye.d + 0.07, d, 0.02) * smooth(20.5, 21.5, x)); // eye line
+        col = mixc(col, hc, head);
         return [col, gl];
       },
-      bill: { base: '#e2862a', nail: '#3a2a1e', gloss: 0.6 },
+      bill: { base: '#cf7630', nail: '#2b2118', saddle: '#3b2c20', gloss: 0.5 },
     },
   });
 
