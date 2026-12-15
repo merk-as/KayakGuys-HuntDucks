@@ -32,12 +32,13 @@ function noise2(seed) {
 // ---------------------------------------------------------------------
 // The river runs out ahead of the kayak and bends away to the left about 90 yd out, so the cut
 // bank on the outside of the bend (your right) swings across in front of you as the far backdrop.
-// The kayak is tucked in a few yards off that cut bank; the sandbar is across the channel on the left.
+// The kayak is tucked in at the edge of the sandbar on the inside of the bend (your left), where the
+// river is shallow and grassy; the deep side runs along the cut bank across the channel.
 export function riverShape(seed = 1) {
   const n1 = noise2(seed * 7 + 1), n2 = noise2(seed * 7 + 2), n3 = noise2(seed * 7 + 3);
-  const XR = (Z) => 6.5 + 11.5 * sstep(-5, 40, Z) - 0.012 * Math.max(0, Z - 50) ** 2 + 0.004 * Math.min(0, Z + 10) ** 2
-    + 1.1 * Math.sin(Z * 0.11) * sstep(-2, 12, Math.abs(Z)) + 0.6 * Math.sin(Z * 0.31 + 1);
-  const XL = (Z) => -24 - 6 * sstep(0, 40, Z) - 0.012 * Math.max(0, Z - 40) ** 2 + 0.004 * Math.min(0, Z + 10) ** 2 + 1.5 * Math.sin(Z * 0.07 + 2);
+  const XR = (Z) => 19 + 5 * sstep(0, 40, Z) - 0.012 * Math.max(0, Z - 50) ** 2 + 0.004 * Math.min(0, Z + 10) ** 2
+    + 1.1 * Math.sin(Z * 0.11) + 0.6 * Math.sin(Z * 0.31 + 1);
+  const XL = (Z) => -3.4 - 11.5 * sstep(2, 36, Z) - 0.012 * Math.max(0, Z - 45) ** 2 - 0.003 * Math.min(0, Z + 6) ** 2 + 0.5 * Math.sin(Z * 0.23 + 2);
   const slope = (f, Z) => (f(Z + 0.5) - f(Z - 0.5));
   // height of the ground (or the river bottom, when below 0) at a point
   function H(X, Z) {
@@ -53,14 +54,14 @@ export function riverShape(seed = 1) {
       return lerp(0.15, top, face) + slump;
     }
     if (eL >= 0) { // the sandbar, then a low bank into the willows and the bottomland behind
-      let h = -0.06 + 0.032 * Math.min(eL, 13) + dune * 0.6;
+      let h = -0.2 + 0.042 * Math.min(eL, 13) + dune * 0.6;
       h += lerp(0, 1.3, sstep(12, 18, eL)) + sstep(18, 60, eL) * (0.4 + 0.8 * n1(X * 0.03, Z * 0.03));
       return h;
     }
     // the channel: shallow on the sandbar side, deepest (about 2.5 ft) along the cut bank
     const t = clamp((X - xl) / Math.max(4, xr - xl), 0, 1);
-    let bed = -(0.06 + 0.78 * Math.pow(t, 1.7)) + dune;
-    bed += 0.75 * Math.exp(-(((t - 0.33) / 0.12) ** 2) - (((Z - 70) / 16) ** 2)); // a bar breaking the surface farther up
+    let bed = -(0.2 + 0.68 * Math.pow(t, 1.4)) + dune; // about 8 in by the sandbar, 2.5 ft along the cut bank
+    bed += 0.85 * Math.exp(-(((t - 0.2) / 0.12) ** 2) - (((Z - 72) / 16) ** 2)); // a bar breaking the surface farther up
     return lerp(bed, 0.15, sstep(-2.5, 0, eR)); // sand slumped off the foot of the cut bank
   }
   function bankTop(X, Z) { return 3.3 + 1.5 * n1(X * 0.025, Z * 0.025) + 0.4 * n3(X * 0.1, Z * 0.1); }
@@ -336,7 +337,7 @@ export function buildRiver(ctx) {
     const tSand = sandTex(rng(301)), tBank = bankTex(rng(302)), tGround = groundTex(rng(303));
     const U = { tSand: { value: tSand }, tBank: { value: tBank }, tGround: { value: tGround }, uTime: ctx.timeU,
       uAbs: { value: new THREE.Vector3(0.22, 0.42, 0.85) }, uMurk: { value: new THREE.Color(0.06, 0.05, 0.025) } };
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.74, 0.72, 0.7) }); // bare ground takes the full skylight, so it's toned down to sit with the plants
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'attribute float aGrass; attribute float aTop; varying float vGrass; varying float vTop; varying vec3 vWP; varying vec3 vWN;\n' +
@@ -362,7 +363,7 @@ export function buildRiver(ctx) {
           vec3 alb = mix(flatC, face, steep);
           // wet sand at the waterline
           alb *= mix(1.0, 0.68, smoothstep(0.3, 0.02, vWP.y) * (1.0 - vGrass));
-          alb *= 1.0 + 0.28 * smoothstep(0.12, 0.45, vWP.y) * (1.0 - vGrass) * (1.0 - steep); // dry sand on the bar bleaches pale
+          alb *= 1.0 - 0.22 * smoothstep(0.12, 0.45, vWP.y) * (1.0 - vGrass) * (1.0 - steep) * (1.0 - smoothstep(20.0, 60.0, dist)); // dry sand up close: keep it off pure white in low sun
           diffuseColor.rgb *= alb;`)
         .replace('#include <opaque_fragment>', `
           if (vWP.y < 0.0) {
@@ -513,15 +514,14 @@ export function buildRiver(ctx) {
     const gx = Math.sin(az) * r * 1.15, gz = Math.cos(az) * r;
     const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.42 * Math.sqrt(1 - u * u) + 0.45) continue; // keep clear of the kayak
     if (r < 1.4 && gz > -0.3) continue;
-    if (gx > S.XR(gz) - 0.4) continue; // the bank itself is cover enough
     let h = lerp(0.7, 1.3, R()) * (r < 3 ? 0.65 : 1), kind;
     if (lane(gx, gz, 0.7)) {
       if (gz > 6.5 || gz < 1.4) continue;
       if (gz < 4.2 && Math.abs(gx) < 0.75) continue;
       h = lerp(0.32, 0.6, R()) * (0.75 + gz * 0.05); kind = pick(['sedge', 'smartweed']);
     } else kind = pick(['willow', 'sedge', 'smartweed']);
-    if (gx < -4 && gz > -3) continue; // open water off your left: the hide is against the bank
-    if (gx < -1.5 && gz > -2 && R() < 0.45) continue;
+    if (gx > 4 && gz > -3) continue; // open water off your right: the hide is on the sandbar side
+    if (gx > 1.5 && gz > -2 && R() < 0.45) continue;
     put(r < 8 ? 'fg' : 'bg', kind, gx, gz, h, yAt(gx, gz));
   }
   return S;

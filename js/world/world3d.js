@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { buildCornField, makeHole } from './corn.js';
-import { buildRiver, willowCard } from './river.js';
+import { buildRiver, willowCard } from './river.js?v=2026121513';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -660,7 +660,16 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
       }`,
     toneMapped: false, transparent: river, premultipliedAlpha: true, depthWrite: !river,
   });
-  waterMesh = new THREE.Mesh(new THREE.CircleGeometry(1300, 120), waterMat);
+  // rings that get wider with distance: one giant fan of triangles from under the kayak to the horizon
+  // loses precision in some GPUs' interpolation, so far-off fog bled onto the water right beside you
+  const waterGeo = (() => {
+    const NR = 48, NA = 120, pos = [0, 0, 0], idx = [];
+    for (let i = 1; i <= NR; i++) { const r = 1300 * (Math.exp(5 * i / NR) - 1) / (Math.exp(5) - 1); for (let j = 0; j < NA; j++) { const a = j / NA * Math.PI * 2; pos.push(Math.cos(a) * r, Math.sin(a) * r, 0); } }
+    for (let j = 0; j < NA; j++) idx.push(0, 1 + j, 1 + (j + 1) % NA);
+    for (let i = 1; i < NR; i++) for (let j = 0; j < NA; j++) { const a = 1 + (i - 1) * NA + j, b = 1 + (i - 1) * NA + (j + 1) % NA, c = a + NA, d = b + NA; idx.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+  })();
+  waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.rotation.x = -Math.PI / 2; waterMesh.position.y = 0;
   if (river) waterMesh.renderOrder = 2; // after the river bottom
   groups.bg.add(waterMesh);

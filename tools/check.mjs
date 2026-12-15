@@ -97,6 +97,14 @@ for (const h of HUNTS) {
   else if (ids.has(h.id)) err(`${where}: the id is used by another hunt`); else ids.add(h.id);
   for (const k of ['name', 'sub', 'tip']) if (typeof h[k] !== 'string' || !h[k].trim()) err(`${where} needs "${k}" (text)`);
   if (!['dawn', 'clear', 'overcast'].includes(h.sky)) err(`${where}: sky must be dawn, clear or overcast`);
+  if (h.flight != null) { // optional: where the birds come from
+    const fl = h.flight;
+    if (typeof fl !== 'object') err(`${where}: flight must be an object`);
+    else {
+      if (fl.from != null && !['sides', 'ahead'].includes(fl.from)) err(`${where}: flight.from must be sides or ahead`);
+      if (fl.climb != null && !(fl.climb >= 8 && fl.climb <= 40)) err(`${where}: flight.climb must be between 8 and 40 (yards)`);
+    }
+  }
   if (h.scene != null) { // optional: the hunt's own marsh
     const sc = h.scene, PLANTS = ['smartweed', 'sedge', 'millet', 'bulrush', 'cattail', 'stubble', 'willow'];
     if (typeof sc !== 'object') err(`${where}: scene must be an object`);

@@ -8,6 +8,7 @@
   sub: 'Tucked under a cut bank on a shallow, sandy river bend. Wood ducks at first light.',
   sky: 'dawn', // dawn, clear or overcast
   scene: { water: 'river', season: 0.6, hide: 1.1, plants: { willow: 1, sedge: 0.8, smartweed: 0.6, millet: 0.3 } }, // shallow sandy river: cut bank on your right, sandbar across, timber all round
+  flight: { from: 'ahead', climb: 26 }, // birds work up the river from in front of you and climb over the timber to leave
   mix: { wood_duck: 30, mallard: 24, green_winged_teal: 18, gadwall: 14, american_wigeon: 8, northern_shoveler: 6 },
   rules: { bag: 6, limits: { wood_duck: { max: 3 }, mallard: { max: 4, hen: 2 } } },
   text: ['Bag limit: 6 ducks total', 'Wood ducks: 3', 'Mallards: 4, no more than 2 hens', 'Everything else counts toward your 6'],

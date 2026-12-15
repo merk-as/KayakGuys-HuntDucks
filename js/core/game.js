@@ -144,7 +144,31 @@
     const fast = sp.group === 'teal' || sp.flight.style === 'fast_direct';
     const spd = (sp.flight.speed || 1) * (fast ? 1.15 : 1);
     let pts;
-    if (kind === 'work') {
+    const F = (G.hunt && G.hunt.flight) || {}; // the hunt's own flight lines (see CONTRIBUTING.md)
+    if (F.from === 'ahead') { // a river: birds come up or down the channel and climb out over the timber
+      const up = F.climb || 24, dir = r() < 0.5 ? 1 : -1; // dir: passing birds head away from you or come over you
+      if (kind === 'work') {
+        const z0 = lerp(22, 28, r());
+        pts = [
+          { p: [side * 6, up + 10, 150], v: 13, m: 'flap', roll: 0 },
+          { p: [side * 3, up + 3, 95], v: 12, m: 'flap', roll: 0.2 },      // over the timber at the bend...
+          { p: [-side * 2, 10, 56], v: 9, m: 'cup', roll: 0.5 },           // ...then dropping down into the channel
+          { p: [side * 1.5, 4.5, z0 + 8], v: 7, m: 'cup', roll: 0.3 },
+          { p: [-side * 1, 3.2, z0], v: 5.5, m: 'cup', roll: 0.1, feet: true },
+          { p: [-side * 3, 7, z0 + 4], v: 8, m: 'flap', roll: -0.1 },        // flare...
+          { p: [-side * 6, up * 0.6, z0 + 16], v: 10, m: 'flap', roll: 0 },   // ...climb straight up the river...
+          { p: [-side * 18, up, z0 + 34], v: 12, m: 'flap', roll: 0.3 },      // ...and only turn off over the bank once above the trees
+          { p: [-side * 45, up + 6, z0 + 50], v: 13, m: 'flap', roll: 0 },
+        ];
+      } else if (kind === 'buzz') { // low and fast up the channel, right over the decoys and out over your head
+        const z = lerp(15, 26, r()), y = lerp(2.5, 5, r());
+        pts = [{ p: [side * 5, up + 4, 105], v: 15 }, { p: [side * 3, y + 2, z + 40], v: 15 }, { p: [side * 1, y, z], v: 15 }, { p: [-side * 1, y + 5, z - 14], v: 15 }, { p: [-side * 3, up, -18], v: 14 }];
+      } else { // pass / high: following the river past you, at a height that clears the timber
+        const z = kind === 'high' ? lerp(30, 60, r()) : lerp(18, 45, r()), y = kind === 'high' ? lerp(up, up + 8, r()) : lerp(9, 16, r());
+        const a = [side * lerp(2, 8, r()), Math.max(y + 3, up + 6), z + 95], b = [side * lerp(0, 3, r()), y, z], c = [-side * lerp(1, 6, r()), Math.max(y + 4, up * 0.8), -30];
+        pts = (dir > 0 ? [a, b, c] : [c, b, a]).map((p) => ({ p, v: kind === 'high' ? 12 : 11 }));
+      }
+    } else if (kind === 'work') {
       const z0 = lerp(22, 28, r());
       pts = [
         { p: [-side * 62, 26, 80], v: 13, m: 'flap', roll: 0 },
