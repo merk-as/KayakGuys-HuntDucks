@@ -3320,7 +3320,7 @@
   };
   // Marcus's mallard decoys: 40 cm (16 in) long. The game sizes every decoy by its modelLen, the same as the sculpted ones.
   D3.defineModel('decoy_mallard', {
-    files: { drake: 'models/decoys/mallard_drake_decoy.glb?v=2026121602', hen: 'models/decoys/mallard_hen_decoy.glb?v=2026121602' },
+    files: { drake: 'models/decoys/mallard_drake_decoy.glb?v=2026121603', hen: 'models/decoys/mallard_hen_decoy.glb?v=2026121603' },
     modelLen: 40, sink: 3.5, gloss: 0.25,
   });
 })(window);
