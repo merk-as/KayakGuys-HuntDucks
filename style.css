@@ -52,6 +52,12 @@ canvas#under, canvas#birds, canvas#fg3, canvas#fg { pointer-events: none; }
 #toasts { position: absolute; left: 0; right: 0; top: calc(var(--safe-t) + 136px); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .toast { background: rgba(12,18,14,0.78); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 600; animation: tin .25s ease-out; max-width: 92%; text-align: center; }
 .toast.good { border: 1.5px solid var(--good); } .toast.bad { border: 1.5px solid var(--bad); } .toast.info { border: 1.5px solid rgba(255,255,255,0.25); }
+#bonus { position: absolute; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; opacity: 0; color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 14px rgba(0,0,0,0.7); }
+#bonus.show { animation: bpop 1.15s ease-out forwards; }
+#bonus .bn { font-family: 'KGHead', system-ui, sans-serif; font-size: 40px; line-height: 1; text-transform: uppercase; letter-spacing: .03em; }
+#bonus .bp { font-size: 24px; font-weight: 800; margin-top: 4px; }
+#bonus .bs { font-size: 13px; font-weight: 600; color: #fff; margin-top: 4px; }
+@keyframes bpop { 0% { opacity: 0; transform: scale(.6); } 14% { opacity: 1; transform: scale(1.12); } 24% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
 @keyframes tin { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
 #callit { position: absolute; left: 10px; right: 70px; bottom: calc(var(--safe-b) + 14px); display: none; }
 #callit .q { font-size: 12px; color: var(--gold); margin: 0 0 6px 4px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }

@@ -88,7 +88,7 @@
     const dk = (X, Z) => { const p = project(X, 0, Z); return { sx: p.sx, sy: p.sy, L: lenPx({ sizeIn: 23 }, Math.hypot(X, Z)) * DECOY_K * WATER_K }; };
     const placed = [];
     for (let tries = 0; placed.length < 9 && tries < 2500; tries++) {
-      const Z = lerp(15, 34, Math.pow(r(), 0.8));
+      const Z = placed.length < 2 ? lerp(10.5, 13, r()) : lerp(15, 34, Math.pow(r(), 0.8)); // two close in, where you can see the paint
       const X = (r() - 0.5) * Z * 0.7;
       const ldx = (X - hole.X) / (0.16 * Z), ldz = (Z - hole.Z) / 4.5;
       if (ldx * ldx + ldz * ldz < 1) continue; // keep the hole open
@@ -99,7 +99,7 @@
     }
     for (const q of placed) decoys.push({ X: q.X, Z: q.Z, hen: r() < 0.38, ph: r() * 6.28 });
     const set = decoySet(G.hunt);
-    decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = wind * (62 + (r() - 0.5) * 36); });
+    decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = wind * (60 + (r() - 0.5) * 50); }); // each swings a little differently on its anchor
     decoys.push({ X: hole.X, Z: hole.Z, jerk: true, ph: 0 });
     decoys.sort((a, b) => b.Z - a.Z);
   }
@@ -144,7 +144,40 @@
     const fast = sp.group === 'teal' || sp.flight.style === 'fast_direct';
     const spd = (sp.flight.speed || 1) * (fast ? 1.15 : 1);
     let pts;
-    if (kind === 'work') {
+    const F = (G.hunt && G.hunt.flight) || {}; // the hunt's own flight lines (see CONTRIBUTING.md)
+    if (F.from === 'ahead') { // a river: birds come up or down the channel and climb out over the timber
+      const up = F.climb || 24, dir = r() < 0.5 ? 1 : -1; // dir: passing birds head away from you or come over you
+      // some birds follow the water round the bend (low, over the river), the rest come straight over the timber
+      const bd = F.bend || -1, water = r() < (F.channel == null ? 0.5 : F.channel);
+      if (kind === 'work') {
+        const z0 = lerp(22, 28, r());
+        pts = (water ? [
+          { p: [bd * 98, 17, 140], v: 13, m: 'flap', roll: 0 },
+          { p: [bd * 42, 12, 108], v: 12, m: 'flap', roll: 0.2 },          // round the bend, low over the water...
+          { p: [bd * 12, 8, 78], v: 10, m: 'flap', roll: 0.3 },
+          { p: [-bd * 3, 6, 52], v: 9, m: 'cup', roll: 0.5 },               // ...and straight up the channel to the decoys
+        ] : [
+          { p: [side * 6, up + 10, 150], v: 13, m: 'flap', roll: 0 },
+          { p: [side * 3, up + 3, 95], v: 12, m: 'flap', roll: 0.2 },      // over the timber at the bend...
+          { p: [-side * 2, 10, 56], v: 9, m: 'cup', roll: 0.5 },           // ...then dropping down into the channel
+        ]).concat([
+          { p: [side * 1.5, 4.5, z0 + 8], v: 7, m: 'cup', roll: 0.3 },
+          { p: [-side * 1, 3.2, z0], v: 5.5, m: 'cup', roll: 0.1, feet: true },
+          { p: [-side * 3, 7, z0 + 4], v: 8, m: 'flap', roll: -0.1 },        // flare...
+          { p: [-side * 6, up * 0.6, z0 + 16], v: 10, m: 'flap', roll: 0 },   // ...climb straight up the river...
+          { p: [-side * 18, up, z0 + 34], v: 12, m: 'flap', roll: 0.3 },      // ...and only turn off over the bank once above the trees
+          { p: [-side * 45, up + 6, z0 + 50], v: 13, m: 'flap', roll: 0 },
+        ]);
+      } else if (kind === 'buzz') { // low and fast up the channel, right over the decoys and out over your head
+        const z = lerp(15, 26, r()), y = lerp(2.5, 5, r());
+        pts = [...(water ? [{ p: [bd * 100, y + 9, 142], v: 15 }] : []), { p: water ? [bd * 42, y + 6, 108] : [side * 5, up + 4, 105], v: 15 }, { p: water ? [bd * 8, y + 3, z + 45] : [side * 3, y + 2, z + 40], v: 15 }, { p: [side * 1, y, z], v: 15 }, { p: [-side * 1, y + 5, z - 14], v: 15 }, { p: [-side * 3, up, -18], v: 14 }];
+      } else { // pass / high: following the river past you, at a height that clears the timber
+        const z = kind === 'high' ? lerp(30, 60, r()) : lerp(18, 45, r()), y = kind === 'high' ? lerp(up, up + 8, r()) : lerp(9, 16, r());
+        const a = water ? [bd * lerp(36, 48, r()), y + 2, 108] : [side * lerp(2, 8, r()), Math.max(y + 3, up + 6), z + 95], b = [side * lerp(0, 3, r()), y, z], c = [-side * lerp(1, 6, r()), Math.max(y + 4, up * 0.8), -30];
+        const line = water ? [[bd * 100, a[1] + 3, 142], a, b, c] : [a, b, c]; // on the water route, follow the channel round the bend
+        pts = (dir > 0 ? line : line.reverse()).map((p) => ({ p, v: kind === 'high' ? 12 : 11 }));
+      }
+    } else if (kind === 'work') {
       const z0 = lerp(22, 28, r());
       pts = [
         { p: [-side * 62, 26, 80], v: 13, m: 'flap', roll: 0 },
@@ -310,16 +343,19 @@
     let outcome = 'miss';
     if (near) G.fx.push({ k: 'txt', x: tx, y: ty - 26, t: 0, s: `${Math.round(near.p.range)} yds`, c: near.p.range > 45 ? '#ff6b5b' : near.p.range > 35 ? '#ffcf4a' : '#ffffff' });
     const hits = cands.filter(c => c.d < c.R);
-    let anyHit = false, skybust = false;
+    let anyHit = false, skybust = false, legalKills = 0, illegal = false;
     hits.forEach((c, i) => {
       const r = c.p.range;
       if (r > 45) skybust = true;
       const pk = r <= 35 ? 0.95 : r <= 45 ? 0.62 : 0.1;
-      if (Math.random() < pk * (i === 0 ? 1 : 0.6)) { kill(c); anyHit = true; }
+      if (Math.random() < pk * (i === 0 ? 1 : 0.6)) { if (kill(c)) legalKills++; else illegal = true; anyHit = true; }
       c.fl.shotAt = true;
     });
     if (!hits.length && near) near.fl.shotAt = true;
     if (skybust) { G.score -= 50; toast('Skybusting: too far, −50', 'bad'); outcome = 'sky'; }
+    // hidden bonus: more than one legal bird with one shot
+    if (!illegal && !G.bust && legalKills >= 3) bonus('Triple!', 150, '3 birds, 1 shot');
+    else if (!illegal && !G.bust && legalKills === 2) bonus('Double!', 50, '2 birds, 1 shot');
     if (anyHit) outcome = G.shots.length && G.shots[G.shots.length - 1] === 'pending' ? outcome : 'hit';
     G.shots.push(anyHit ? (G.lastShotViolation ? 'viol' : 'legal') : skybust ? 'sky' : 'miss');
     G.lastShotViolation = false;
@@ -348,14 +384,39 @@
       G.bust = { bird: label(b.sp, b.sex, b.eclipse), why: leg.why }; G.bustT = 1.9;
       stopReload(); closeCallIt(); sfx.blip(false);
       toast(`Ticket! ${G.bust.bird}: ${leg.why}`, 'bad', 3000);
-      updateHud(); return;
+      updateHud(); return false;
     }
     // the verdict names the bird, so it waits until the bird is retrieved (in hand)
     queueRetrieve(b, verdict);
     updateHud();
-    if (G.bag.length >= G.hunt.rules.bag && !G.limitHit) { G.limitHit = true; toast('Limited out. Retrieve your birds', 'good', 1800); }
+    if (G.bag.length >= G.hunt.rules.bag && !G.limitHit) { G.limitHit = true; G.limitAt = 90 - G.time; toast('Limited out. Retrieve your birds', 'good', 1800); }
+    return true;
   }
   function applyVerdict(v) { G.score += v.pts; toast(v.msg, v.kind, v.ms); updateHud(); }
+
+  // ---------- hidden bonuses: not in the rules on purpose, players find them by playing ----------
+  const bonusQ = [];
+  let bonusBusy = false;
+  function bonus(name, pts, sub) {
+    G.score += pts; G.bonuses.push({ name, pts }); updateHud();
+    bonusQ.push({ name, pts, sub }); if (!bonusBusy) nextBonus();
+  }
+  function nextBonus() {
+    const b = bonusQ.shift(), el = $('#bonus');
+    if (!b) { bonusBusy = false; el.className = ''; return; }
+    bonusBusy = true; sfx.blip(true);
+    el.innerHTML = `<div class="bn">${b.name}</div><div class="bp">+${b.pts}</div><div class="bs">${b.sub}</div>`;
+    el.className = ''; void el.offsetWidth; el.className = 'show';
+    setTimeout(nextBonus, 1200);
+  }
+  // checked once every bird of the limit is in hand; returns how many were earned
+  function limitBonuses() {
+    let n = 0;
+    if (G.bag.length && G.bag.every(b => b.ok && b.sex === 'drake')) { bonus('All drakes!', 100, 'Every bird in the bag a drake'); n++; }
+    if (G.limitAt <= 45) { bonus('Fast limit!', 100, `Limited in ${Math.round(G.limitAt)} seconds`); n++; }
+    else if (G.limitAt >= 70) { bonus('Buzzer beater!', 100, 'Limited in the last 20 seconds'); n++; }
+    return n;
+  }
 
   // ---------- retrieve: hold the right bird's button, first down first in ----------
   function retrieveOptions(b) {
@@ -464,7 +525,8 @@
   function startHunt(hunt, daily, seed) {
     G.hunt = hunt; G.daily = daily; G.seed = seed >>> 0; G.rng = mulberry(G.seed);
     skyName = hunt.sky; sceneOpts = hunt.scene || null; bgKey = ''; buildScene(G.seed ^ 0x9e37); W3.setView(0, -0.04);
-    Object.assign(G, { state: 'play', t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], score: 0, bag: [], shells: TUNE.shells, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, limitTimer: 0, bust: null, bustT: 0 });
+    Object.assign(G, { state: 'play', t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], score: 0, bag: [], shells: TUNE.shells, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, limitTimer: 0, bust: null, bustT: 0, bonuses: [], limitAt: 0 });
+    bonusQ.length = 0; $('#bonus').className = '';
     // flock schedule (deterministic for the daily hunt)
     const r = G.rng; G.schedule = [];
     let t = 0.5; while (t < 72) { G.schedule.push(t); t += lerp(5.2, 8.5, r()); }
@@ -483,7 +545,7 @@
       updateReload(dt);
       if (G.hold && !G.bust) updateHold(dt);
       // limited out: the hunt ends once every bird is in hand
-      if (G.limitHit && !G.limitTimer && !G.retrieve.length && !G.fallers.length) G.limitTimer = 1.8;
+      if (G.limitHit && !G.limitTimer && !G.retrieve.length && !G.fallers.length && !G.bust) G.limitTimer = 1.8 + limitBonuses() * 1.2;
       if (G.limitTimer > 0) { G.limitTimer -= dt; if (G.limitTimer <= 0) endHunt(true); }
       if (G.time <= 0 && !G.ended) { G.time = 0; endHunt(false); }
       updateTimer();
@@ -662,6 +724,7 @@
     if (G.ended) return; G.ended = true;
     for (const it of G.retrieve) G.score += it.verdict.pts; // still scored (and still a violation) if left on the water
     G.retrieve = []; stopReload(); setTimeout(() => { $('#toasts').innerHTML = ''; }, 700);
+    bonusQ.length = 0; setTimeout(() => { if (!bonusBusy) $('#bonus').className = ''; }, 700);
     if (limited) { G.score += 150; }
     if (G.bust) G.score = 0; // ticketed: the whole hunt scores zero
     G.state = 'end'; sfx.ambience(false);
@@ -679,6 +742,9 @@
     $('#endCalls').textContent = `${G.calls[0]}/${G.calls[1]}`;
     $('#endPass').textContent = G.passes;
     $('#endShots').textContent = G.shots.length;
+    const got = G.bust ? [] : G.bonuses;
+    $('#endShotsRow').style.border = got.length ? '' : '0';
+    $('#endBonuses').innerHTML = got.map((b, i) => `<div class="stat"${i === got.length - 1 ? ' style="border:0"' : ''}><span>Bonus: ${b.name.replace('!', '')}</span><b>+${b.pts}</b></div>`).join('');
     $('#endGrid').textContent = emojiGrid() || '—';
     const bl = $('#endBag'); bl.innerHTML = G.bag.length ? '' : '<p class="small">No birds this time.</p>';
     G.bag.forEach(b => {
@@ -929,5 +995,5 @@
   requestAnimationFrame(loop);
 
   // test hooks (harmless in production)
-  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, readyBirds, brief, startHunt, fire, project, birdWorld, lenPx, update, render, legality, endHunt, spawnFlock, mulberry };
+  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, readyBirds, brief, startHunt, fire, project, birdWorld, lenPx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
 })();

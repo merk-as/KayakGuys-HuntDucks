@@ -125,7 +125,14 @@
     if (this.ready.has(key)) { this.used.set(key, performance.now()); return Promise.resolve(); }
     if (this.loading.has(key)) return this.loading.get(key);
     const i = key.lastIndexOf('_'), sp = key.slice(0, i), sex = key.slice(i + 1);
-    const p = Pool.get(sp, sex, urgent).then(tx => {
+    const S = D3.SPECIES[sp];
+    // decoys from .glb models are read from their files (no paint); if a file can't load, the sculpted decoy stands in
+    const src = S && S.glb ? S.load(sex).then(m => Object.assign(S.paint(sex), { model: m }), e => {
+      console.warn('decoy model:', e); const fb = sp + '_sculpt'; if (!D3.SPECIES[fb]) throw e;
+      return Pool.get(fb, sex, urgent).then(tx => ({ fallback: fb, tx }));
+    }) : Pool.get(sp, sex, urgent);
+    const p = src.then(tx => {
+      if (tx && tx.fallback) { this.R.addModel(key, tx.fallback, sex, tx.tx); this.ready.add(key); this.used.set(key, performance.now()); this.loading.delete(key); this.evict(); return; }
       this.R.addModel(key, sp, sex, tx);
       this.ready.add(key); this.used.set(key, performance.now()); this.loading.delete(key);
       this.evict();

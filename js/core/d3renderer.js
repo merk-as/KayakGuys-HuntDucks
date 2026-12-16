@@ -11,11 +11,11 @@
   const DEG = Math.PI / 180;
 
   const VS = `#version 300 es
-  in vec3 aPos; in vec3 aNor; in vec2 aUV;
+  in vec3 aPos; in vec3 aNor; in vec2 aUV; in vec3 aCol;
   uniform mat3 uR; uniform mat4 uPart; uniform vec3 uOff;
   uniform mat3 uView; uniform vec2 uCenter; uniform float uK; uniform vec2 uVP;
   uniform float uMir; uniform float uMirY; uniform vec3 uWob;
-  out vec3 vN; out vec2 vUV; out vec3 vW; out vec3 vLP;
+  out vec3 vN; out vec2 vUV; out vec3 vW; out vec3 vLP; out vec3 vCol;
   void main(){
     vec3 lp = (uPart * vec4(aPos,1.0)).xyz + uOff;
     vec3 w = uR * lp;
@@ -24,17 +24,17 @@
     vec2 px = uCenter + vec2(v.x, -v.y) * uK;
     px.x += uWob.x * sin(px.y * uWob.y + uWob.z); // ripple wobble (reflections only)
     gl_Position = vec4(px.x / uVP.x * 2.0 - 1.0, 1.0 - px.y / uVP.y * 2.0, clamp(v.z / 140.0, -1.0, 1.0), 1.0);
-    vN = uR * (mat3(uPart) * aNor); vUV = aUV; vW = w; vLP = lp;
+    vN = uR * (mat3(uPart) * aNor); vUV = aUV; vW = w; vLP = lp; vCol = aCol;
   }`;
   const FS = `#version 300 es
   precision highp float;
-  in vec3 vN; in vec2 vUV; in vec3 vW; in vec3 vLP;
+  in vec3 vN; in vec2 vUV; in vec3 vW; in vec3 vLP; in vec3 vCol;
   uniform sampler2D uAlb; uniform sampler2D uMat;
   uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd; uniform vec3 uHaze;
   uniform vec3 uV; uniform float uHazeK; uniform float uExpo;
   uniform vec3 uIriA; uniform vec3 uIriB;
   uniform float uTrans; uniform float uTwo; uniform float uBump; uniform float uCut; uniform float uDim; uniform float uAO; uniform vec3 uShoulder; uniform vec2 uWingR;
-  uniform float uClipY; uniform float uRefl; uniform vec3 uReflCol;
+  uniform float uClipY; uniform float uRefl; uniform vec3 uReflCol; uniform float uVC;
   out vec4 o;
   vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
   void main(){
@@ -60,7 +60,7 @@
     vec3 L = normalize(uSunDir);
     vec3 H = normalize(L + V);
     float NL = dot(N, L), NV = max(dot(N, V), 0.0), NH = max(dot(N, H), 0.0);
-    vec3 alb = lin(a.rgb) * uDim;
+    vec3 alb = (uVC > 0.5 ? vCol : lin(a.rgb)) * uDim; // vertex paint (linear) for decoys from .glb models
     float ao = 1.0;
     if (uAO > 0.5 && uAO < 1.5) { // body: occluded under and beside the wing roots
       vec3 lp = vLP;
@@ -124,7 +124,7 @@
     const p = gl.createProgram();
     gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, VS));
     gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, FS));
-    gl.bindAttribLocation(p, 0, 'aPos'); gl.bindAttribLocation(p, 1, 'aNor'); gl.bindAttribLocation(p, 2, 'aUV');
+    gl.bindAttribLocation(p, 0, 'aPos'); gl.bindAttribLocation(p, 1, 'aNor'); gl.bindAttribLocation(p, 2, 'aUV'); gl.bindAttribLocation(p, 3, 'aCol');
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     this.prog = p;
@@ -161,6 +161,7 @@
     };
     const out = { vao, n: m.idx.length };
     out.pos = buf(m.pos, 0, 3, dynamic); out.nor = buf(m.nor, 1, 3, dynamic); out.uvb = buf(m.uv, 2, 2, false);
+    if (m.col) out.col = buf(m.col, 3, 3, false);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
     gl.bindVertexArray(null); out.ib = ib;
     return out;
@@ -168,7 +169,7 @@
   // free a model's GPU memory (lab keeps only a few species resident)
   Renderer.prototype.removeModel = function (key) {
     const gl = this.gl, md = this.models[key]; if (!md) return;
-    for (const k in md) { const v = md[k]; if (v && v.vao) { gl.deleteVertexArray(v.vao); for (const b of [v.pos, v.nor, v.uvb, v.ib]) if (b) gl.deleteBuffer(b); } }
+    for (const k in md) { const v = md[k]; if (v && v.vao) { gl.deleteVertexArray(v.vao); for (const b of [v.pos, v.nor, v.uvb, v.col, v.ib]) if (b) gl.deleteBuffer(b); } }
     for (const k in md.T) { const t = md.T[k]; for (const kk in t) if (t[kk] instanceof WebGLTexture) gl.deleteTexture(t[kk]); }
     delete this.models[key];
   };
@@ -181,6 +182,24 @@
   // ---------- model build ----------
   Renderer.prototype.addModel = function (key, speciesId, sex, txIn) {
     const S = D3.SPECIES[speciesId], tx = txIn || S.paint(sex);
+    if (S.glb) { // decoys from .glb models: one mesh with the paint in its vertex colours (tx.model, read by D3.parseGLB)
+      const md = { key, S, sex, model: true };
+      md.body = this.mesh(tx.model);
+      const g = Math.round(S.gloss * 255);
+      md.T = { body: this.tex({ w: 1, h: 1, alb: new Uint8Array([255, 255, 255, 255]), mat: new Uint8Array([0, g, 0, 128]) }, false) };
+      md.tx = { iriBody: tx.iriBody, iriWing: tx.iriWing };
+      this.models[key] = md;
+      return md;
+    }
+    if (S.sculpt) { // sculpted decoys: one moulded mesh (two levels of detail, shared by drake and hen) and one baked texture
+      if (!S.meshes) S.meshes = { hi: D3.sculptMesh(S, 0.34), lo: D3.sculptMesh(S, 0.85) };
+      const md = { key, S, sex, tx, sculpt: true };
+      md.body = this.mesh(S.meshes.hi); md.bodyLo = this.mesh(S.meshes.lo);
+      md.T = { body: this.tex(tx.body, true) };
+      md.tx = { iriBody: tx.iriBody, iriWing: tx.iriWing };
+      this.models[key] = md;
+      return md;
+    }
     const PL0 = S.plumage && S.plumage[sex];
     const P = D3.profile((PL0 && PL0.bodyShape) || S.body), B = D3.profile(S.bill);
     const md = { key, S, sex, tx };
@@ -418,6 +437,7 @@
     const draw = (mesh, T, opt) => {
       gl.uniformMatrix4fv(u.uPart, false, opt.part || I4);
       gl.uniform1f(u.uTrans, opt.trans || 0); gl.uniform1f(u.uTwo, opt.two ? 1 : 0);
+      gl.uniform1f(u.uVC, opt.vc ? 1 : 0);
       gl.uniform1f(u.uBump, opt.bump == null ? bump : opt.bump); gl.uniform1f(u.uCut, opt.cut || 0.5); gl.uniform1f(u.uAO, opt.ao || 0);
       const ia = opt.iri || md.tx.iriBody; gl.uniform3fv(u.uIriA, ia[0]); gl.uniform3fv(u.uIriB, ia[1]);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.alb);
@@ -426,6 +446,19 @@
       gl.drawElements(gl.TRIANGLES, opt.count || mesh.n, gl.UNSIGNED_SHORT, (opt.first || 0) * 2);
     };
     gl.uniform3fv(u.uShoulder, md.S.shoulder); gl.uniform2f(u.uWingR, md.S.wingTex.r0, md.S.wingTex.r1 - md.S.wingTex.r0);
+    if (md.model) { // .glb decoy: same passes as a sculpted decoy, vertex paint, no relief
+      if (rf) { gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(false, false, false, false); draw(md.body, md.T.body, { bump: 0, vc: true }); gl.colorMask(true, true, true, true); }
+      draw(md.body, md.T.body, { bump: 0, vc: true });
+      if (rf) { gl.disable(gl.BLEND); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
+      gl.bindVertexArray(null); return;
+    }
+    if (md.sculpt) {
+      const mesh = rf || o.k * 60 < (o.lodPx || 130) ? md.bodyLo : md.body;
+      if (rf) { gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(false, false, false, false); draw(mesh, md.T.body, { bump: 0 }); gl.colorMask(true, true, true, true); }
+      draw(mesh, md.T.body, { bump: rf ? 0 : S.bump });
+      if (rf) { gl.disable(gl.BLEND); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
+      gl.bindVertexArray(null); return;
+    }
     if (rf) {
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const lo = md.bodyLo || md.body;

@@ -97,11 +97,22 @@ for (const h of HUNTS) {
   else if (ids.has(h.id)) err(`${where}: the id is used by another hunt`); else ids.add(h.id);
   for (const k of ['name', 'sub', 'tip']) if (typeof h[k] !== 'string' || !h[k].trim()) err(`${where} needs "${k}" (text)`);
   if (!['dawn', 'clear', 'overcast'].includes(h.sky)) err(`${where}: sky must be dawn, clear or overcast`);
+  if (h.flight != null) { // optional: where the birds come from
+    const fl = h.flight;
+    if (typeof fl !== 'object') err(`${where}: flight must be an object`);
+    else {
+      if (fl.from != null && !['sides', 'ahead'].includes(fl.from)) err(`${where}: flight.from must be sides or ahead`);
+      if (fl.climb != null && !(fl.climb >= 8 && fl.climb <= 40)) err(`${where}: flight.climb must be between 8 and 40 (yards)`);
+      if (fl.bend != null && ![-1, 1].includes(fl.bend)) err(`${where}: flight.bend must be -1 (the river bends left) or 1 (right)`);
+      if (fl.channel != null && !(fl.channel >= 0 && fl.channel <= 1)) err(`${where}: flight.channel must be between 0 and 1`);
+    }
+  }
   if (h.scene != null) { // optional: the hunt's own marsh
-    const sc = h.scene, PLANTS = ['smartweed', 'sedge', 'millet', 'bulrush', 'cattail'];
+    const sc = h.scene, PLANTS = ['smartweed', 'sedge', 'millet', 'bulrush', 'cattail', 'stubble', 'willow'];
     if (typeof sc !== 'object') err(`${where}: scene must be an object`);
     else {
-      if (sc.water != null && !['pond', 'marsh', 'big'].includes(sc.water)) err(`${where}: scene.water must be pond, marsh or big`);
+      if (sc.water != null && !['pond', 'marsh', 'big', 'river', 'field'].includes(sc.water)) err(`${where}: scene.water must be pond, marsh, big, river or field`);
+      for (const k of ['ice', 'snow', 'snowfall']) if (sc[k] != null && !(sc[k] >= 0 && sc[k] <= 1)) err(`${where}: scene.${k} must be between 0 and 1`);
       if (sc.season != null && !(sc.season >= 0 && sc.season <= 1)) err(`${where}: scene.season must be between 0 (green) and 1 (brown)`);
       if (sc.hide != null && !(sc.hide >= 0.3 && sc.hide <= 2)) err(`${where}: scene.hide must be between 0.3 and 2`);
       for (const [k, v] of Object.entries(sc.plants || {})) {

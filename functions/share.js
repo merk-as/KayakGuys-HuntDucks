@@ -11,6 +11,9 @@ const HUNTS = {
   teal: { name: 'September Teal', image: 'teal.jpg' },
   opener: { name: 'Opening Morning', image: 'opener.jpg' },
   late: { name: 'Big Water', image: 'late.jpg' },
+  slough: { name: 'River Slough', image: 'slough.jpg' },
+  field: { name: 'Flooded Field', image: 'field.jpg' },
+  ice: { name: 'Ice Edge', image: 'ice.jpg' },
 };
 const GENERAL_IMAGE = 'general.jpg';
 
