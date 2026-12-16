@@ -103,6 +103,8 @@ for (const h of HUNTS) {
     else {
       if (fl.from != null && !['sides', 'ahead'].includes(fl.from)) err(`${where}: flight.from must be sides or ahead`);
       if (fl.climb != null && !(fl.climb >= 8 && fl.climb <= 40)) err(`${where}: flight.climb must be between 8 and 40 (yards)`);
+      if (fl.bend != null && ![-1, 1].includes(fl.bend)) err(`${where}: flight.bend must be -1 (the river bends left) or 1 (right)`);
+      if (fl.channel != null && !(fl.channel >= 0 && fl.channel <= 1)) err(`${where}: flight.channel must be between 0 and 1`);
     }
   }
   if (h.scene != null) { // optional: the hunt's own marsh

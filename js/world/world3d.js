@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { buildCornField, makeHole } from './corn.js';
-import { buildRiver, willowCard } from './river.js?v=2026121513';
+import { buildRiver, willowCard } from './river.js?v=2026121600';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
