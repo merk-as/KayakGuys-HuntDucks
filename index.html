@@ -22,7 +22,7 @@
 <link rel="manifest" href="/icons/site.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hunt Ducks">
-<link rel="stylesheet" href="style.css?v=2026121600">
+<link rel="stylesheet" href="style.css?v=2026121601">
 <!-- Google Analytics (same property as kayakguys.com) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-K1RR1RGC3S"></script>
 <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-K1RR1RGC3S');</script>
@@ -45,6 +45,7 @@
     </div>
   </div>
   <div id="toasts"></div>
+  <div id="bonus"></div>
   <div id="shells"><div class="shell"></div><div class="shell"></div><div class="shell"></div></div>
   <button id="reloadBtn" class="reloadbtn"><span class="fill"></span><span class="ico">↻</span><span class="txt">Reload</span></button>
   <div id="callit"><div class="q">Hold to retrieve</div><div class="opts"></div></div>
@@ -142,7 +143,8 @@
       <div class="stat"><span>Violations</span><b id="endViol"></b></div>
       <div class="stat"><span>ID'd on retrieve</span><b id="endCalls"></b></div>
       <div class="stat"><span>Good passes</span><b id="endPass"></b></div>
-      <div class="stat" style="border:0"><span>Shots</span><b id="endShots"></b></div>
+      <div class="stat" id="endShotsRow"><span>Shots</span><b id="endShots"></b></div>
+      <div id="endBonuses"></div>
       <div class="grid-emoji" id="endGrid"></div>
     </div>
     <div class="stack"><button id="bShare">Share your hunt</button><a class="btn ghost" id="bFacebook" href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fhuntducks.kayakguys.com%2F" target="_blank" rel="noopener">Post to Facebook</a><div class="grid2"><button class="ghost" id="bAgain">Hunt again</button><button class="ghost" id="bHome">Menu</button></div></div>
@@ -177,23 +179,23 @@
 <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
 <!-- data: species, look-alikes, field guide pictures -->
 <!-- ?v= makes phones load fresh code after an update: change it (same value everywhere) whenever js/ or style.css changes. -->
-<script defer src="js/data/species.js?v=2026121600"></script>
-<script defer src="js/data/confusion.js?v=2026121600"></script>
-<script defer src="js/data/thumbs.js?v=2026121600"></script>
-<script defer src="js/data/articles.js?v=2026121600"></script>
+<script defer src="js/data/species.js?v=2026121601"></script>
+<script defer src="js/data/confusion.js?v=2026121601"></script>
+<script defer src="js/data/thumbs.js?v=2026121601"></script>
+<script defer src="js/data/articles.js?v=2026121601"></script>
 <!-- hunts: one file each, listed in menu order -->
-<script defer src="js/hunts/september-teal.js?v=2026121600"></script>
-<script defer src="js/hunts/opening-morning.js?v=2026121600"></script>
-<script defer src="js/hunts/big-water.js?v=2026121600"></script>
-<script defer src="js/hunts/river-slough.js?v=2026121600"></script>
-<script defer src="js/hunts/flooded-field.js?v=2026121600"></script>
-<script defer src="js/hunts/ice-edge.js?v=2026121600"></script>
+<script defer src="js/hunts/september-teal.js?v=2026121601"></script>
+<script defer src="js/hunts/opening-morning.js?v=2026121601"></script>
+<script defer src="js/hunts/big-water.js?v=2026121601"></script>
+<script defer src="js/hunts/river-slough.js?v=2026121601"></script>
+<script defer src="js/hunts/flooded-field.js?v=2026121601"></script>
+<script defer src="js/hunts/ice-edge.js?v=2026121601"></script>
 <!-- core: duck models and the game itself -->
-<script defer src="js/core/d3engine.js?v=2026121600"></script>
-<script defer src="js/core/d3renderer.js?v=2026121600"></script>
-<script defer src="js/core/birds3d.js?v=2026121600"></script>
+<script defer src="js/core/d3engine.js?v=2026121601"></script>
+<script defer src="js/core/d3renderer.js?v=2026121601"></script>
+<script defer src="js/core/birds3d.js?v=2026121601"></script>
 <!-- world: the 3D marsh -->
-<script type="module" src="js/world/world3d.js?v=2026121600"></script>
-<script defer src="js/core/game.js?v=2026121600"></script>
+<script type="module" src="js/world/world3d.js?v=2026121601"></script>
+<script defer src="js/core/game.js?v=2026121601"></script>
 </body>
 </html>
