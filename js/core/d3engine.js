@@ -3158,7 +3158,9 @@
     });
   }
 
-  define('decoy_mallard', MALLARD, { drake: K => K.drake, hen: K => K.hen }, { drake: [[0.05, 0.42, 0.16], [0.12, 0.16, 0.38]] });
+  // The mallard decoys now come from Marcus's Blender models (see D3.defineModel below). The sculpted
+  // mallard is kept under its own name: the divers are built from its shape, and it is a fallback.
+  define('decoy_mallard_sculpt', MALLARD, { drake: K => K.drake, hen: K => K.hen }, { drake: [[0.05, 0.42, 0.16], [0.12, 0.16, 0.38]] });
 
   // ---------------- divers ----------------
   // Diving duck decoys ride lower, with a shorter tail held low, a rounder head and their own bills.
@@ -3254,5 +3256,71 @@
   define('decoy_redhead', REDHEAD, {
     drake: diverDrake({ head: '#a03c1c', head2: '#8a3318', flank: '#a3a29e', back: '#8b8a86', vermFlank: 0.25, bill: '#93a8b8', nail: '#1b1b1b', ring: true, eye: '#e0bc2a' }),
     hen: diverHen({ body: '#8a6d53', back: '#6c5440', head: '#8a6c52', face: null, bill: '#6f7b85', nail: '#1b1b1b', eye: '#5a3f28' }),
+  });
+})(window);
+
+/* Decoys from real 3D models (glTF binary, .glb), exported from Blender.
+ * What the loader expects (and what Blender's glTF export gives with these settings): one mesh, one
+ * primitive, POSITION + NORMAL + COLOR_0 (vertex paint) + 16-bit indices, metres, Y up, bill toward +X,
+ * the flat bottom at y = 0. The paint is in the vertex colours (linear, as glTF stores them) and the
+ * vertices are split where the paint changes, so the exported normals are used as they are.
+ * No texture painting is needed, so these load straight from the file instead of going to the paint workers.
+ * To change a decoy: re-export it from Blender over the .glb in models/decoys/ and bump ?v= in index.html. */
+(function (G) {
+  'use strict';
+  const D3 = G.D3;
+  // read a .glb into engine units: cm, x forward, y up, the waterline at y = -2.6 (where the game clips decoys)
+  D3.parseGLB = function (buf, opt) {
+    const dv = new DataView(buf);
+    if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a .glb file');
+    const jsonLen = dv.getUint32(12, true);
+    const J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
+    const binOff = 20 + jsonLen + 8; // the BIN chunk follows the JSON chunk
+    const prim = J.meshes[0].primitives[0], A = prim.attributes;
+    const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, TYPES = { 5126: Float32Array, 5123: Uint16Array, 5121: Uint8Array, 5125: Uint32Array };
+    const read = i => {
+      const ac = J.accessors[i], bv = J.bufferViews[ac.bufferView], T = TYPES[ac.componentType], n = SIZE[ac.type];
+      const start = binOff + (bv.byteOffset || 0) + (ac.byteOffset || 0);
+      if (bv.byteStride && bv.byteStride !== n * T.BYTES_PER_ELEMENT) throw new Error('interleaved .glb not supported');
+      return { a: new T(buf.slice(start, start + ac.count * n * T.BYTES_PER_ELEMENT)), n, norm: !!ac.normalized, T };
+    };
+    const P = read(A.POSITION).a, N = read(A.NORMAL).a, C = A.COLOR_0 != null ? read(A.COLOR_0) : null, I = read(prim.indices).a;
+    const cnt = P.length / 3, sink = opt.sink == null ? 3.5 : opt.sink;
+    let x0 = 1e9, x1 = -1e9;
+    const pos = new Float32Array(cnt * 3), col = new Float32Array(cnt * 3);
+    for (let i = 0; i < cnt; i++) {
+      const x = P[i * 3] * 100; x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      pos[i * 3] = x; pos[i * 3 + 1] = P[i * 3 + 1] * 100 - 2.6 - sink; pos[i * 3 + 2] = P[i * 3 + 2] * 100;
+      for (let k = 0; k < 3; k++) {
+        let v = C ? C.a[i * C.n + k] : 0.5;
+        if (C && C.norm) v /= C.T === Uint16Array ? 65535 : 255;
+        col[i * 3 + k] = v;
+      }
+    }
+    if (I.length && cnt > 65535) throw new Error('decoy model too big for 16-bit indices');
+    return { pos, nor: new Float32Array(N), col, uv: new Float32Array(cnt * 2), idx: I instanceof Uint16Array ? I : new Uint16Array(I), len: x1 - x0 };
+  };
+  // a decoy species drawn from .glb files, one per sex: { drake: url, hen: url }
+  D3.defineModel = function (id, def) {
+    const S = {
+      id, glb: def.files, sink: def.sink, gloss: def.gloss == null ? 0.25 : def.gloss, sizeIn: def.sizeIn || 18, modelLen: def.modelLen,
+      shoulder: [0, -50, 0], hip: [0, 0, 0], wingTex: { r0: 0, r1: 1 }, noTail: true, bump: 0,
+      wingOutlines: () => [], body: null, bill: null, meshes: {},
+    };
+    S.paint = () => ({ iriBody: [[0, 0, 0], [0, 0, 0]], iriWing: [[0, 0, 0], [0, 0, 0]] });
+    // fetch and read the model for one sex (main thread only)
+    S.load = function (sex) {
+      if (S.meshes[sex]) return S.meshes[sex];
+      const url = new URL(S.glb[sex], (G.document && G.document.baseURI) || G.location.href).href;
+      return (S.meshes[sex] = fetch(url).then(r => { if (!r.ok) throw new Error(url + ': ' + r.status); return r.arrayBuffer(); })
+        .then(b => D3.parseGLB(b, { sink: S.sink }), e => { delete S.meshes[sex]; throw e; }));
+    };
+    D3.SPECIES[id] = S;
+    return S;
+  };
+  // Marcus's mallard decoys: 40 cm (16 in) long. The game sizes every decoy by its modelLen, the same as the sculpted ones.
+  D3.defineModel('decoy_mallard', {
+    files: { drake: 'models/decoys/mallard_drake_decoy.glb?v=2026121602', hen: 'models/decoys/mallard_hen_decoy.glb?v=2026121602' },
+    modelLen: 40, sink: 3.5, gloss: 0.25,
   });
 })(window);
