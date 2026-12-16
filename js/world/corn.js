@@ -445,7 +445,7 @@ export function makeHole(k = 1) {
   const left = (Z) => -(33 + 4 * Math.sin(Z * 0.09)) * k, right = (Z) => (37 + 4 * Math.sin(Z * 0.07 + 2)) * k;
   // the pocket you backed into: corn up both sides of the kayak, a cut-out for the boat, the edge
   // running back to the sides from there
-  const back = (X) => { const a = Math.abs(X); return a < 1.3 ? -1.0 : a < 20 ? lerp(6.4, 1.4, Math.pow((a - 1.3) / 18.7, 0.8)) + 0.35 * Math.sin(X * 2.1) : 1.4 + 0.5 * Math.sin(X * 0.5); };
+  const back = (X) => { const a = Math.abs(X); return a < 2.1 ? -1.4 : a < 20 ? lerp(4.2, 1.0, Math.pow((a - 2.1) / 17.9, 0.8)) + 0.3 * Math.sin(X * 2.1) : 1.0 + 0.5 * Math.sin(X * 0.5); };
   const inside = (X, Z) => Z > back(X) && Z < far(X) && X > left(Z) && X < right(Z);
   // distance from (X, Z) to the edge, roughly (positive inside the hole)
   const edge = (X, Z) => Math.min(Z - back(X), far(X) - Z, X - left(Z), right(Z) - X);
