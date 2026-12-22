@@ -15,16 +15,30 @@
   uniform mat3 uR; uniform mat4 uPart; uniform vec3 uOff;
   uniform mat3 uView; uniform vec2 uCenter; uniform float uK; uniform vec2 uVP;
   uniform float uMir; uniform float uMirY; uniform vec3 uWob;
+  // the neck: the body and bill are one long tube along x. uNk holds the bent centreline ahead of the breast
+  // (x, y, angle, unbent y), sampled every uNkR.y units from x = uNkR.x; uTurn = (pivot x, pivot y, look angle, turn start x)
+  uniform vec4 uNk[24]; uniform vec2 uNkR; uniform vec4 uTurn; uniform float uNeck;
   out vec3 vN; out vec2 vUV; out vec3 vW; out vec3 vLP; out vec3 vCol;
+  void bendNeck(inout vec3 p, inout vec3 n){
+    float f = (p.x - uNkR.x) / uNkR.y; if (f <= 0.0) return;
+    f = min(f, 22.999); int i = int(f); vec4 q = mix(uNk[i], uNk[i + 1], f - float(i));
+    float c = cos(q.z), s = sin(q.z), dy = p.y - q.w, x0 = p.x;
+    p.x = q.x - s * dy; p.y = q.y + c * dy; n.xy = vec2(c * n.x - s * n.y, s * n.x + c * n.y);
+    float a = uTurn.z * smoothstep(uTurn.w, uTurn.w + 5.0, x0); // turning the head to look around
+    float ca = cos(a), sa = sin(a), px = p.x - uTurn.x;
+    p.xz = vec2(uTurn.x + ca * px - sa * p.z, sa * px + ca * p.z); n.xz = vec2(ca * n.x - sa * n.z, sa * n.x + ca * n.z);
+  }
   void main(){
-    vec3 lp = (uPart * vec4(aPos,1.0)).xyz + uOff;
+    vec3 bp = aPos, bn = aNor;
+    if (uNeck > 0.5) bendNeck(bp, bn);
+    vec3 lp = (uPart * vec4(bp,1.0)).xyz + uOff;
     vec3 w = uR * lp;
     vec3 wm = w; if (uMir > 0.5) wm.y = 2.0 * uMirY - w.y; // reflection: mirror about the waterline
     vec3 v = uView * wm;
     vec2 px = uCenter + vec2(v.x, -v.y) * uK;
     px.x += uWob.x * sin(px.y * uWob.y + uWob.z); // ripple wobble (reflections only)
     gl_Position = vec4(px.x / uVP.x * 2.0 - 1.0, 1.0 - px.y / uVP.y * 2.0, clamp(v.z / 140.0, -1.0, 1.0), 1.0);
-    vN = uR * (mat3(uPart) * aNor); vUV = aUV; vW = w; vLP = lp; vCol = aCol;
+    vN = uR * (mat3(uPart) * bn); vUV = aUV; vW = w; vLP = lp; vCol = aCol;
   }`;
   const FS = `#version 300 es
   precision highp float;
@@ -100,8 +114,10 @@
     // haze toward the sky colour with distance
     col = mix(col, uHaze, uHazeK);
     col *= uExpo;
-    // filmic shoulder, then display gamma
+    if (uClipY > -1e3) col *= mix(0.55, 1.0, smoothstep(0.0, 1.5, vW.y - uClipY)); // wet and shaded right at the waterline
+    // filmic shoulder (white feathers keep their shading in full sun), then display gamma
     col = col / (1.0 + 0.18 * col);
+    col = mix(col, 0.5 + 0.5 * (1.0 - exp(-(col - 0.5) * 1.7)), step(0.5, col));
     col = pow(max(col, 0.0), vec3(1.0 / 2.2));
     if (uRefl > 0.0) { // reflection on the water: darker, tinted to the water, fading away from the waterline
       col = mix(col * 0.78, uReflCol, 0.32);
@@ -225,6 +241,8 @@
     md.wingPos = new Float32Array(wm.N * 6); md.wingNor = new Float32Array(wm.N * 6);
     md.wing = this.mesh({ pos: md.wingPos, nor: md.wingNor, uv: uv2, idx: wm.idx }, true);
     md.wingHalf = wm.idx.length / 2;
+    md.neck = D3.neckOf(S, P, B);
+    md.foldSrc = P; // folded wings are built the first time the bird sits down
     // tail
     const tm = D3.tailMesh(36, 10); md.tailGrid = tm;
     md.tailPos = new Float32Array(tm.N * 6); md.tailNor = new Float32Array(tm.N * 6);
@@ -245,6 +263,65 @@
     return md;
   };
 
+  // where the neck bends: from the front of the breast (a) to where the head starts (d), and how far the bill reaches
+  D3.neckOf = function (S, P, B) {
+    const k = S.k || {}, nb = k.neckBase || 13, hs = k.headStart || 19.7, L = Math.max(4.5, hs - nb);
+    return { a: nb - 4.5, b: nb + L * 0.35, c: hs - L * 0.42, d: hs + 2.4, x1: B.x1, yc: x => x <= P.x1 ? P.yc(x) : B.yc(Math.min(B.x1, x)) };
+  };
+  // bent centreline for the shader. nk: { up, down: degrees the neck rises and the head tips back down; turn: look to the side; len: neck stretch }
+  const NKV = new Float32Array(24 * 4);
+  function neckTable(N, nk) {
+    const ss = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const dx = (N.x1 + 0.3 - N.a) / 23, sub = 6, h = dx / sub, up = nk.up * DEG, dn = nk.down * DEG, len = nk.len || 1;
+    let cx = N.a, cy = N.yc(N.a), px = cx, py = cy;
+    for (let i = 0; i < 24; i++) {
+      const x = N.a + i * dx;
+      NKV[i * 4] = cx; NKV[i * 4 + 1] = cy; NKV[i * 4 + 2] = up * ss(N.a, N.b, x) + dn * ss(N.c, N.d, x); NKV[i * 4 + 3] = N.yc(x);
+      if (x <= N.c + 0.5) { px = cx; py = cy; }
+      for (let j = 0; j < sub; j++) {
+        const xm = x + (j + 0.5) * h, th = up * ss(N.a, N.b, xm) + dn * ss(N.c, N.d, xm), c = Math.cos(th), s = Math.sin(th);
+        const st = xm > N.b && xm < N.c ? len : 1, dy = N.yc(xm + h / 2) - N.yc(xm - h / 2);
+        cx += (c * h - s * dy) * st; cy += (s * h + c * dy) * st;
+      }
+    }
+    return { dx, px, py };
+  }
+
+  /* Folded wings for a bird sitting on the water: three overlapping shells a side laid over the back and
+   * flank, cut from the bird's own open-wing texture, so every species keeps its colours:
+   * primaries crossed over the rump, a sliver of speculum, then the long tertials and shoulder on top. */
+  D3.foldMesh = function (S, P) {
+    const T = S.wingTex, ws = (S.wg ? S.wg.ws : 1.035), cs = (S.wg ? S.wg.cs : 1), NU = 26, NV = 8;
+    const pos = [], uv = [], nor = [], idx = [], q = [0, 0, 0], lerp = (a, b, t) => a + (b - a) * t;
+    const REAR = -13;
+    // a point on the bird's upper side; behind the hips the section shrinks toward a line over the rump, where the wing tips lie
+    const onBody = (x, th, lift, tipY) => {
+      const back = Math.max(0, (REAR - x) / 12), xx = Math.max(REAR, x);
+      D3.secPoint(P, xx, th, q); const yc = P.yc(xx), l = Math.hypot(q[1] - yc, q[2]) || 1, k = 1 + lift / l, sh = 1 - 0.72 * Math.min(1, back);
+      return [x, lerp(yc + (q[1] - yc) * k, tipY, Math.min(1, back * 0.55)), q[2] * k * sh];
+    };
+    const shell = o => {
+      for (const side of [1, -1]) {
+        const base = pos.length / 3, g = new Float32Array((NU + 1) * (NV + 1) * 3), gn = new Float32Array(g.length);
+        for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) {
+          const u = i / NU, v = j / NV, w = o.width(u), th = o.mid(u) + (v - 0.5) * w;
+          const p = onBody(lerp(o.x0, o.x1, u), Math.max(0.02, th), o.lift * (0.12 + 0.88 * Math.pow(Math.sin(Math.PI * v), 0.7)) * Math.min(1, u * 5 + 0.05) + o.under, o.tipY);
+          const k = (i * (NV + 1) + j) * 3; g[k] = p[0]; g[k + 1] = p[1]; g[k + 2] = p[2] * side;
+          const [r, x] = o.tex(u, v); uv.push((r * ws / 1.035 - T.r0) / (T.r1 - T.r0), (T.x1 - x * cs) / (T.x1 - T.x0));
+        }
+        D3.gridNormals(g, NU, NV, gn, -side);
+        for (let k = 0; k < g.length; k++) { pos.push(g[k]); nor.push(gn[k]); }
+        D3.gridIndices(NU, NV, base, idx);
+      }
+    };
+    const leaf = (p0, p1) => u => Math.pow(Math.min(1, u / p0), 0.55) * Math.pow(Math.min(1, (1 - u) / p1), 0.75); // rounded shoulder, tapering tip
+    const L1 = leaf(0.25, 0.3), L2 = leaf(0.18, 0.55), L3 = leaf(0.2, 0.62);
+    shell({ x0: -6, x1: -22.8, mid: u => 0.62 - 0.3 * u, width: u => 0.1 + 0.62 * L1(u), lift: 0.4, under: 0.2, tipY: 3.1, tex: (u, v) => [lerp(24, 31.5, u) + (v - 0.5) * 3.2 * (1 - u), lerp(0, -10.8, u)] });
+    shell({ x0: -1, x1: -15, mid: u => 1.04 - 0.1 * u, width: u => 0.12 + 0.5 * L2(u), lift: 0.4, under: 0.1, tipY: 2.4, tex: (u, v) => [lerp(5, 11, v), lerp(-3.4, -12.0, u)] }); // only the flight feathers: the forewing stays tucked away
+    shell({ x0: 8.5, x1: -19.5, mid: u => 0.6 - 0.08 * u, width: u => 0.12 + 0.98 * L3(u), lift: 0.85, under: 0.25, tipY: 3.6, tex: (u, v) => [lerp(0.2, 2.6, v), lerp(-1.0, -12.2, u)] });
+    return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), idx: new Uint16Array(idx) };
+  };
+
   // ---------- pose ----------
   // phase in [0,1): 0 = top of stroke. Angles in degrees.
   D3.pose = function (mode, phase, o) {
@@ -258,10 +335,11 @@
     const flap = {
       elev: elevAt(p), sweep: 4 * sdn - 15 * sup, twist: -7 * sdn + 14 * sup,
       fold: 0.52 * Math.pow(sup, 0.9), hElev: (elevAt(p - 0.075) - elevAt(p)) * 0.6 - 4 * sup, hTwist: -6 * sdn + 8 * sup,
-      camber: 1 + 0.35 * sdn, cup: 0,
+      camber: 1 + 0.35 * sdn, cup: 0, flex: 0.9 * sdn - 0.75 * sup, // the long flight feathers bow up on the push, trail on the lift
     };
-    const glide = { elev: -2, sweep: 3, twist: 2, fold: 0.04, hElev: -6, hTwist: 0, camber: 1.2, cup: 0.15 };
-    const cupped = { elev: 9, sweep: 8, twist: 7, fold: 0.1, hElev: -33, hTwist: 9, camber: 2.1, cup: 0.85 };
+    const glide = { elev: 4, sweep: 4, twist: 3, fold: 0.06, hElev: -15, hTwist: 0, camber: 1.2, cup: 0.15, flex: 0.45 };
+    const cupped = { elev: 9, sweep: 8, twist: 7, fold: 0.1, hElev: -33, hTwist: 9, camber: 2.1, cup: 0.85, flex: 0.7 };
+    let neck = { up: 3, look: -3, level: 0.75, turn: 0, len: 1 }; // look: where the bill points (degrees above the horizon), level: how firmly the head holds it
     let w, body = { bob: 0, pitch: 0, roll: 0 }, tail = { spread: 0.2, pitch: -2 }, feet = 0, legAng = 30;
     const t = o.t || 0;
     if (mode === 'glide') { w = glide; body.bob = 0; tail = { spread: 0.35, pitch: 0 }; }
@@ -270,10 +348,13 @@
       w.elev += 3 * Math.sin(t * 2.3); w.hElev += 4 * Math.sin(t * 1.7 + 1);
       body = { bob: 0, pitch: 17, roll: 5 * Math.sin(t * 1.9) };
       tail = { spread: 0.85, pitch: -12 }; feet = 1; legAng = -12;
+      neck = { up: 12, look: -9, level: 1, turn: 6 * Math.sin(t * 0.9), len: 1 }; // head level, looking the spot over
     } else if (mode === 'land') {
-      w = Object.assign({}, flap); w.sweep += 26; w.elev = 12 + (w.elev - 7) * 1.25; w.camber += 0.4;
-      body = { bob: 0, pitch: 38 + 4 * Math.sin(TAU * p), roll: 0 };
-      tail = { spread: 1, pitch: -28 }; feet = 1; legAng = -35;
+      // back-pedalling: body reared up, wings beating forward with the undersides to the wind, tail fanned as a brake
+      w = Object.assign({}, flap); w.sweep = 16 + 14 * sdn - 6 * sup; w.elev = 24 + (w.elev - 7) * 0.8; w.twist = 30 - 10 * sdn + 12 * sup; w.fold *= 0.7; w.camber += 0.5; w.flex = 1.1 * sdn - 0.5 * sup;
+      body = { bob: 0, pitch: 42 + 4 * Math.sin(TAU * p), roll: 0 };
+      tail = { spread: 1, pitch: -30 }; feet = 1; legAng = -14;
+      neck = { up: -6, look: -7, level: 1, turn: 0, len: 1.05 };
     } else {
       w = flap;
       body = { bob: 0.55 * Math.sin(TAU * (p - 0.12)), pitch: 1.3 * Math.sin(TAU * (p - 0.3)), roll: 0 };
@@ -284,13 +365,15 @@
       const b = o.mix.w, f = flap;
       w = Object.assign({}, w); for (const k in f) w[k] = f[k] * (1 - b) + w[k] * b;
     }
-    return { wing: w, body, tail, feet, legAng, footAng: mode === 'land' ? -40 : -75 };
+    return { neck, wing: w, body, tail, feet, legAng, legLen: mode === 'land' ? 1.75 : mode === 'cupped' ? 1.3 : 1, footAng: mode === 'land' ? -5 : -75 };
   };
 
   // blend two poses (t = 0 -> a, 1 -> b)
   D3.blendPose = function (a, b, t) {
     if (t <= 0) return a; if (t >= 1) return b;
     const L = (x, y) => x + (y - x) * t, o = {};
+    if (a.neck && b.neck) { o.neck = {}; for (const k in a.neck) o.neck[k] = L(a.neck[k], b.neck[k] == null ? a.neck[k] : b.neck[k]); } else o.neck = a.neck || b.neck;
+    o.legLen = L(a.legLen || 1, b.legLen || 1); o.folded = t < 0.5 ? a.folded : b.folded;
     o.wing = {}; for (const k in a.wing) o.wing[k] = L(a.wing[k], b.wing[k] == null ? a.wing[k] : b.wing[k]);
     o.body = { bob: L(a.body.bob, b.body.bob), pitch: L(a.body.pitch, b.body.pitch), roll: L(a.body.roll, b.body.roll) };
     o.tail = { spread: L(a.tail.spread, b.tail.spread), pitch: L(a.tail.pitch, b.tail.pitch) };
@@ -307,7 +390,7 @@
     const fold = w.fold, hEl = w.hElev * DEG, hTw = w.hTwist * DEG;
     const alpha = fold * 62 * DEG;            // hand swept back at the wrist
     const armK = 1 - 0.24 * fold;              // elbow flexion pulls the wrist in
-    const camK = w.camber, cup = w.cup || 0, rT = g.rTip;
+    const camK = w.camber, cup = w.cup || 0, rT = g.rTip, flex = (w.flex || 0) * (rT / 43);
     for (let s = 0; s < 2; s++) {           // 0 = upper, 1 = lower
       for (let k = 0; k < N; k++) {
         const r0 = g.plan[k * 2], x0 = g.plan[k * 2 + 1];
@@ -317,9 +400,10 @@
         // spanwise droop for cupped wings
         const sn = r0 / rT; cy -= cup * 2.6 * sn * sn;
         // hand joint
-        const wh = r0 <= rW - 1.5 ? 0 : r0 >= rW + 2.5 ? 1 : (() => { const t = (r0 - rW + 1.5) / 4; return t * t * (3 - 2 * t); })();
+        const wh = r0 <= rW - 3 ? 0 : r0 >= rW + 4.5 ? 1 : (() => { const t = (r0 - rW + 3) / 7.5; return t * t * (3 - 2 * t); })();
         if (wh > 0) {
           let qx = cx - xW, qy = cy, qr = cr - rW;
+          const fs = Math.max(0, qr) / (rT - rW); qy += flex * fs * fs * (4.2 + 1.6 * Math.max(0, -qx / 10)); // flight feathers bend, most at the tips and trailing edge
           // twist about spanwise axis
           let t2 = rot(qx, qy, hTw * wh); qx = t2[0]; qy = t2[1];
           // fold: rotate in (r, x) plane, tip goes back
@@ -434,10 +518,18 @@
     gl.uniform3fv(u.uWob, rf && rf.wob ? rf.wob : [0, 0, 0]);
     gl.uniform1f(u.uRefl, rf ? rf.a : 0); gl.uniform3fv(u.uReflCol, rf && rf.col ? rf.col : [0, 0, 0]);
     const bump = 0.035;
+    // the neck: hold the head at its own angle whatever the body is doing
+    const nk = pose.neck && md.neck ? pose.neck : null;
+    if (nk) {
+      const bodyPitch = (o.pitch || 0) + pose.body.pitch, lift = nk.upFlipped != null && Math.abs(o.roll || 0) > 90 ? nk.upFlipped : nk.up; // belly-up on the water: the head lolls on the surface, where you can still tell what it is
+      const down = Math.max(-105, Math.min(60, (nk.look - bodyPitch) * nk.level - lift)), half = down * (nk.share || 0);
+      const T = neckTable(md.neck, { up: lift + half, down: down - half, len: nk.len });
+      gl.uniform4fv(u['uNk[0]'], NKV); gl.uniform2f(u.uNkR, md.neck.a, T.dx); gl.uniform4f(u.uTurn, T.px, T.py, (nk.turn || 0) * DEG, md.neck.c - 1.5);
+    }
     const draw = (mesh, T, opt) => {
       gl.uniformMatrix4fv(u.uPart, false, opt.part || I4);
       gl.uniform1f(u.uTrans, opt.trans || 0); gl.uniform1f(u.uTwo, opt.two ? 1 : 0);
-      gl.uniform1f(u.uVC, opt.vc ? 1 : 0);
+      gl.uniform1f(u.uVC, opt.vc ? 1 : 0); gl.uniform1f(u.uNeck, opt.neck && nk ? 1 : 0);
       gl.uniform1f(u.uBump, opt.bump == null ? bump : opt.bump); gl.uniform1f(u.uCut, opt.cut || 0.5); gl.uniform1f(u.uAO, opt.ao || 0);
       const ia = opt.iri || md.tx.iriBody; gl.uniform3fv(u.uIriA, ia[0]); gl.uniform3fv(u.uIriB, ia[1]);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.alb);
@@ -462,26 +554,30 @@
     if (rf) {
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const lo = md.bodyLo || md.body;
-      gl.colorMask(false, false, false, false); draw(lo, md.T.body, { ao: 1 }); draw(md.bill, md.T.bill, { bump: 0 });
+      gl.colorMask(false, false, false, false); draw(lo, md.T.body, { ao: 1, neck: 1 }); draw(md.bill, md.T.bill, { bump: 0, neck: 1 });
       gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL);
-      draw(lo, md.T.body, { ao: 1, bump: 0 }); draw(md.bill, md.T.bill, { bump: 0 });
+      draw(lo, md.T.body, { ao: pose.folded ? 0 : 1, bump: 0, neck: 1 }); draw(md.bill, md.T.bill, { bump: 0, neck: 1 });
+      if (pose.folded && md.fold) draw(md.fold, md.T.wingUp, { two: true, bump: 0 });
       gl.disable(gl.BLEND); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.bindVertexArray(null); return;
     }
-    draw(o.k * 60 < (o.lodPx || 130) ? md.bodyLo : md.body, md.T.body, { ao: 1 });
-    draw(md.bill, md.T.bill, { bump: 0 });
+    draw(o.k * 60 < (o.lodPx || 130) ? md.bodyLo : md.body, md.T.body, { ao: pose.folded ? 0 : 1, neck: 1 });
+    draw(md.bill, md.T.bill, { bump: 0, neck: 1 });
     if (md.curl) draw(md.curl, md.T.black, { bump: 0, two: true });
     if (!o.noTail && !S.noTail) { this.deformTail(md, pose.tail); this.update(md.tail, md.tailPos, md.tailNor); draw(md.tail, md.T.tail, { trans: 1, two: true }); }
     if (pose.feet > 0.05) {
       for (const side of [-1, 1]) {
         const hp = md.S.hip || [-5.0, -3.0, 2.6], hip = trans4(hp[0], hp[1], side * hp[2]);
-        const legM = matMul4(hip, rotZ4(-(pose.legAng) * DEG));
+        const ll = pose.legLen || 1, legM = matMul4(hip, matMul4(rotZ4(-(pose.legAng) * DEG), new Float32Array([1, 0, 0, 0, 0, ll, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])));
         draw(md.leg, md.T.feet, { part: legM, two: true, bump: 0 });
-        const footM = matMul4(legM, matMul4(trans4(0, -3.9, 0), matMul4(rotZ4((pose.footAng == null ? -100 : pose.footAng) * DEG), rotY4(side * 0.08))));
+        const footM = matMul4(matMul4(hip, rotZ4(-(pose.legAng) * DEG)), matMul4(trans4(0, -3.9 * ll, 0), matMul4(rotZ4((pose.footAng == null ? -100 : pose.footAng) * DEG), rotY4(side * 0.08))));
         draw(md.foot, md.T.feet, { part: footM, two: true, bump: 0 });
       }
     }
-    if (!o.noWings) for (const side of [1, -1]) {
+    if (pose.folded) {
+      if (!md.fold) md.fold = this.mesh(D3.foldMesh(S, md.foldSrc));
+      draw(md.fold, md.T.wingUp, { iri: md.tx.iriWing, two: true });
+    } else if (!o.noWings) for (const side of [1, -1]) {
       this.deformWing(md, pose.wing, side); this.update(md.wing, md.wingPos, md.wingNor);
       draw(md.wing, md.T.wingUp, { trans: 1, iri: md.tx.iriWing, count: md.wingHalf, first: 0, ao: 2 });
       draw(md.wing, md.T.wingDn, { trans: 1, iri: md.tx.iriWing, count: md.wingHalf, first: md.wingHalf, ao: 2 });
