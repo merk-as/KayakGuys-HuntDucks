@@ -22,7 +22,7 @@
 <link rel="manifest" href="/icons/site.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hunt Ducks">
-<link rel="stylesheet" href="style.css?v=2026121603">
+<link rel="stylesheet" href="style.css?v=2026122201">
 <!-- Google Analytics (same property as kayakguys.com) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-K1RR1RGC3S"></script>
 <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-K1RR1RGC3S');</script>
@@ -48,6 +48,7 @@
   <div id="bonus"></div>
   <div id="shells"><div class="shell"></div><div class="shell"></div><div class="shell"></div></div>
   <button id="reloadBtn" class="reloadbtn"><span class="fill"></span><span class="ico">↻</span><span class="txt">Reload</span></button>
+  <button id="callBtn" aria-label="Duck call: hold for each quack"><span class="ico">🦆</span><span class="txt">Call</span></button>
   <div id="callit"><div class="q">Hold to retrieve</div><div class="opts"></div></div>
 
   <!-- title -->
@@ -72,8 +73,10 @@
       <ul class="rules">
         <li><b>Drag to look around</b> from your kayak blind. Ducks can come from either side.</li>
         <li><b>Tap a duck to shoot.</b> You have 3 shells. Tap <b>Reload</b> to load them one at a time, even between flocks. An empty gun won't reload itself.</li>
+        <li><b>Call them in.</b> Hold <b>Call</b> for each quack and let go to end the note (space bar on a computer). For ducks far off or going by, blow a hail call: start with a long note and make each one shorter, about 5 in all. Once they're circling close, stick to short, soft quacks. Loud calls up close will flare them.</li>
         <li><b>Read the bag limit.</b> Each hunt has its own game limits. Shooting a closed species, a hen over the limit, or past your bag is a violation, and a violation ends your hunt with a score of 0.</li>
         <li><b>Passing is a skill.</b> Let illegal birds work the decoys and fly off. You earn points for a good pass.</li>
+        <li><b>Some ducks sit down.</b> Ducks may circle behind you, land in the decoys and swim around. You can shoot them on the water, but the clean shot bonus is only for birds on the wing. One shot will flare the rest.</li>
         <li><b>Mind the range.</b> Every shot shows the yardage. Past about 40 yards is skybusting: you cripple birds and lose points.</li>
         <li><b>Retrieve your birds.</b> Hold the button for the bird you dropped, first down first. Pick the right one for a bonus. You can't reload while birds are on the water.</li>
         <li><b>Watch the wings.</b> When ducks bank over the decoys they flash the speculum and forewing patches. That's your best ID moment.</li>
@@ -81,7 +84,7 @@
     </div>
     <div class="card"><h3 class="head">Scoring</h3>
       <div class="stat"><span>Legal bird</span><b>+100</b></div>
-      <div class="stat"><span>Clean shot, 20-35 yds</span><b>+25</b></div>
+      <div class="stat"><span>Clean shot on the wing, 20-35 yds</span><b>+25</b></div>
       <div class="stat"><span>Right bird on the first retrieve</span><b>+25</b></div>
       <div class="stat"><span>Good pass on an illegal bird</span><b>+25</b></div>
       <div class="stat"><span>Limit out</span><b>+150</b></div>
@@ -179,23 +182,27 @@
 <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
 <!-- data: species, look-alikes, field guide pictures -->
 <!-- ?v= makes phones load fresh code after an update: change it (same value everywhere) whenever js/ or style.css changes. -->
-<script defer src="js/data/species.js?v=2026121603"></script>
-<script defer src="js/data/confusion.js?v=2026121603"></script>
-<script defer src="js/data/thumbs.js?v=2026121603"></script>
-<script defer src="js/data/articles.js?v=2026121603"></script>
+<script defer src="js/data/species.js?v=2026122201"></script>
+<script defer src="js/data/confusion.js?v=2026122201"></script>
+<script defer src="js/data/thumbs.js?v=2026122201"></script>
+<script defer src="js/data/articles.js?v=2026122201"></script>
 <!-- hunts: one file each, listed in menu order -->
-<script defer src="js/hunts/september-teal.js?v=2026121603"></script>
-<script defer src="js/hunts/opening-morning.js?v=2026121603"></script>
-<script defer src="js/hunts/big-water.js?v=2026121603"></script>
-<script defer src="js/hunts/river-slough.js?v=2026121603"></script>
-<script defer src="js/hunts/flooded-field.js?v=2026121603"></script>
-<script defer src="js/hunts/ice-edge.js?v=2026121603"></script>
+<script defer src="js/hunts/september-teal.js?v=2026122201"></script>
+<script defer src="js/hunts/opening-morning.js?v=2026122201"></script>
+<script defer src="js/hunts/big-water.js?v=2026122201"></script>
+<script defer src="js/hunts/river-slough.js?v=2026122201"></script>
+<script defer src="js/hunts/flooded-field.js?v=2026122201"></script>
+<script defer src="js/hunts/ice-edge.js?v=2026122201"></script>
 <!-- core: duck models and the game itself -->
-<script defer src="js/core/d3engine.js?v=2026121603"></script>
-<script defer src="js/core/d3renderer.js?v=2026121603"></script>
-<script defer src="js/core/birds3d.js?v=2026121603"></script>
+<script defer src="js/core/d3engine.js?v=2026122201"></script>
+<script defer src="js/core/d3renderer.js?v=2026122201"></script>
+<script defer src="js/core/birds3d.js?v=2026122201"></script>
 <!-- world: the 3D marsh -->
-<script type="module" src="js/world/world3d.js?v=2026121603"></script>
-<script defer src="js/core/game.js?v=2026121603"></script>
+<script type="module" src="js/world/world3d.js?v=2026122201"></script>
+<!-- flight, the duck call and sound -->
+<script defer src="js/core/flight.js?v=2026122201"></script>
+<script defer src="js/core/calling.js?v=2026122201"></script>
+<script defer src="js/core/sounds.js?v=2026122201"></script>
+<script defer src="js/core/game.js?v=2026122201"></script>
 </body>
 </html>

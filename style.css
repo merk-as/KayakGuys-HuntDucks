@@ -46,6 +46,12 @@ canvas#under, canvas#birds, canvas#fg3, canvas#fg { pointer-events: none; }
 #reloadBtn.full { opacity: 0.5; }
 #reloadBtn.blocked { opacity: 0.8; border-color: rgba(255,107,91,0.75); color: #ffb3a8; }
 #reloadBtn.nudge { animation: rnudge .5s ease-in-out 2; }
+/* the duck call sits over the reload button, clear of the retrieve buttons */
+#callBtn { font-family: 'KGHead', Impact, sans-serif; position: absolute; right: 8px; bottom: calc(var(--safe-b) + 134px); display: none; pointer-events: auto; width: 72px; height: 72px; min-width: 0; padding: 0; border-radius: 50%;
+  background: rgba(12,18,14,0.74); color: #f4f1ea; border: 2px solid rgba(255,255,255,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.4); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; text-transform: uppercase; }
+#callBtn .ico { display: block; font-size: 24px; line-height: 1; margin-top: 4px; }
+#callBtn .txt { display: block; font-size: 10.5px; line-height: 1.05; letter-spacing: .04em; font-weight: 700; margin-top: 4px; }
+#callBtn.on { background: rgba(232,176,32,0.92); color: #1a1406; border-color: var(--gold); transform: scale(1.08); }
 @keyframes rnudge { 0%,100% { transform: none; } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 
 /* toasts + call-it */

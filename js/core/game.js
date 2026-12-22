@@ -17,6 +17,7 @@
   function hexToRgb(h) { h = (h || '#888888').replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
   function rgbS(a, k = 1, alpha = 1) { const [r, g, b] = Array.isArray(a) ? a : hexToRgb(a); const f = v => Math.max(0, Math.min(255, Math.round(v * k))); return alpha >= 1 ? `rgb(${f(r)},${f(g)},${f(b)})` : `rgba(${f(r)},${f(g)},${f(b)},${alpha})`; }
   const CONFUSION = window.CONFUSION || [];
+  const FLY = window.Flight, caller = new window.Calling.Caller();
 
   // ---------- utils ----------
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -42,7 +43,7 @@
   // EYE: your eye height sitting in a kayak, in yards. BIRD_K: birds are drawn bigger than life so you can
   // read field marks on a phone (1 = true size). Decoys and birds on the water get a smaller boost.
   let W = 390, H = 844, DPR = 1, EYE = W3.eye, bgKey = '';
-  let BIRD_K = BIRD_SIZES[OPT.birds] || BIRD_SIZES.normal; const WATER_K = 0.8;
+  let BIRD_K = BIRD_SIZES[OPT.birds] || BIRD_SIZES.normal; const WATER_K = 0.8, SIT_K = 0.72;
   function resize() {
     const r = app.getBoundingClientRect();
     W = r.width; H = r.height; DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -80,11 +81,11 @@
     const r = mulberry(seed);
     decoys = [];
     buildBackground(seed); // the 3D marsh for this hunt's sky
-    wind0(r); W3.setView(0, -0.04); // place the spread from the straight-ahead view
+    wind0(r, sceneFlight()); W3.setView(0, -0.04); // place the spread from the straight-ahead view
     // a hunter's spread: two loose pods either side of an open landing hole, a few stragglers trailing out.
     // Placed in screen space so decoys sit apart the way they do on the water instead of piling up.
     const hole = { X: (r() - 0.5) * 2, Z: lerp(18, 22, r()) };
-    const wind = WIND.side; // decoys swing on their anchors and all face into the wind
+    const intoWind = Math.atan2(-WIND.x, -WIND.z) * 180 / Math.PI; // decoys swing on their anchors and all face into the wind, the way ducks land
     const dk = (X, Z) => { const p = project(X, 0, Z); return { sx: p.sx, sy: p.sy, L: lenPx({ sizeIn: 23 }, Math.hypot(X, Z)) * DECOY_K * WATER_K }; };
     const placed = [];
     for (let tries = 0; placed.length < 9 && tries < 2500; tries++) {
@@ -99,14 +100,18 @@
     }
     for (const q of placed) decoys.push({ X: q.X, Z: q.Z, hen: r() < 0.38, ph: r() * 6.28 });
     const set = decoySet(G.hunt);
-    decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = wind * (60 + (r() - 0.5) * 50); }); // each swings a little differently on its anchor
+    decoys.forEach((d, i) => { d.key = d.hen ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; d.yaw = intoWind + (r() - 0.5) * 50; }); // each swings a little differently on its anchor
     decoys.push({ X: hole.X, Z: hole.Z, jerk: true, ph: 0 });
     decoys.sort((a, b) => b.Z - a.Z);
   }
-  // wind for the hunt: one side or the other, light to moderate. Reeds, ripples and decoys follow it.
-  const WIND = { side: 1 };
-  function wind0(r) { WIND.side = r() < 0.5 ? -1 : 1; W3.setWind(WIND.side, 0.35, 0.45 + r() * 0.5); return WIND.side; }
-
+  // wind for the hunt, light to moderate. Reeds, ripples and decoys follow it, and ducks land into it.
+  // Mostly across you and a little at your back; down in a river channel it blows along the water.
+  const WIND = { side: 1, x: 1, z: 0.35 };
+  const sceneFlight = () => ((G.hunt && G.hunt.flight) || {}).from;
+  function wind0(r, from) {
+    WIND.side = r() < 0.5 ? -1 : 1; WIND.x = from === 'ahead' ? WIND.side * 0.22 : WIND.side; WIND.z = from === 'ahead' ? 1 : 0.35;
+    W3.setWind(WIND.x, WIND.z, 0.45 + r() * 0.5); return WIND.side;
+  }
 
   const DECOY_K = 0.8; // decoys a touch under life size so the spread doesn't swamp a phone screen
   function drawDecoy(d, t) {
@@ -130,109 +135,10 @@
   }
 
 
-  // centripetal Catmull-Rom: follows the points without the loops and overshoots the plain version makes
-  // when the points are spaced unevenly (those showed up as birds darting or jumping)
-  function crPoint(p0, p1, p2, p3, u) {
-    const kn = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])));
-    const t1 = kn(p0, p1), t2 = t1 + kn(p1, p2), t3 = t2 + kn(p2, p3), t = t1 + (t2 - t1) * u;
-    const L = (a, b, ta, tb) => a.map((v, i) => ((tb - t) * v + (t - ta) * b[i]) / (tb - ta));
-    const A1 = L(p0, p1, 0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
-    const B1 = L(A1, A2, 0, t2), B2 = L(A2, A3, t1, t3);
-    return L(B1, B2, t1, t2);
-  }
-  function makePath(kind, side, r, sp) {
-    const fast = sp.group === 'teal' || sp.flight.style === 'fast_direct';
-    const spd = (sp.flight.speed || 1) * (fast ? 1.15 : 1);
-    let pts;
-    const F = (G.hunt && G.hunt.flight) || {}; // the hunt's own flight lines (see CONTRIBUTING.md)
-    if (F.from === 'ahead') { // a river: birds come up or down the channel and climb out over the timber
-      const up = F.climb || 24, dir = r() < 0.5 ? 1 : -1; // dir: passing birds head away from you or come over you
-      // some birds follow the water round the bend (low, over the river), the rest come straight over the timber
-      const bd = F.bend || -1, water = r() < (F.channel == null ? 0.5 : F.channel);
-      if (kind === 'work') {
-        const z0 = lerp(22, 28, r());
-        pts = (water ? [
-          { p: [bd * 98, 17, 140], v: 13, m: 'flap', roll: 0 },
-          { p: [bd * 42, 12, 108], v: 12, m: 'flap', roll: 0.2 },          // round the bend, low over the water...
-          { p: [bd * 12, 8, 78], v: 10, m: 'flap', roll: 0.3 },
-          { p: [-bd * 3, 6, 52], v: 9, m: 'cup', roll: 0.5 },               // ...and straight up the channel to the decoys
-        ] : [
-          { p: [side * 6, up + 10, 150], v: 13, m: 'flap', roll: 0 },
-          { p: [side * 3, up + 3, 95], v: 12, m: 'flap', roll: 0.2 },      // over the timber at the bend...
-          { p: [-side * 2, 10, 56], v: 9, m: 'cup', roll: 0.5 },           // ...then dropping down into the channel
-        ]).concat([
-          { p: [side * 1.5, 4.5, z0 + 8], v: 7, m: 'cup', roll: 0.3 },
-          { p: [-side * 1, 3.2, z0], v: 5.5, m: 'cup', roll: 0.1, feet: true },
-          { p: [-side * 3, 7, z0 + 4], v: 8, m: 'flap', roll: -0.1 },        // flare...
-          { p: [-side * 6, up * 0.6, z0 + 16], v: 10, m: 'flap', roll: 0 },   // ...climb straight up the river...
-          { p: [-side * 18, up, z0 + 34], v: 12, m: 'flap', roll: 0.3 },      // ...and only turn off over the bank once above the trees
-          { p: [-side * 45, up + 6, z0 + 50], v: 13, m: 'flap', roll: 0 },
-        ]);
-      } else if (kind === 'buzz') { // low and fast up the channel, right over the decoys and out over your head
-        const z = lerp(15, 26, r()), y = lerp(2.5, 5, r());
-        pts = [...(water ? [{ p: [bd * 100, y + 9, 142], v: 15 }] : []), { p: water ? [bd * 42, y + 6, 108] : [side * 5, up + 4, 105], v: 15 }, { p: water ? [bd * 8, y + 3, z + 45] : [side * 3, y + 2, z + 40], v: 15 }, { p: [side * 1, y, z], v: 15 }, { p: [-side * 1, y + 5, z - 14], v: 15 }, { p: [-side * 3, up, -18], v: 14 }];
-      } else { // pass / high: following the river past you, at a height that clears the timber
-        const z = kind === 'high' ? lerp(30, 60, r()) : lerp(18, 45, r()), y = kind === 'high' ? lerp(up, up + 8, r()) : lerp(9, 16, r());
-        const a = water ? [bd * lerp(36, 48, r()), y + 2, 108] : [side * lerp(2, 8, r()), Math.max(y + 3, up + 6), z + 95], b = [side * lerp(0, 3, r()), y, z], c = [-side * lerp(1, 6, r()), Math.max(y + 4, up * 0.8), -30];
-        const line = water ? [[bd * 100, a[1] + 3, 142], a, b, c] : [a, b, c]; // on the water route, follow the channel round the bend
-        pts = (dir > 0 ? line : line.reverse()).map((p) => ({ p, v: kind === 'high' ? 12 : 11 }));
-      }
-    } else if (kind === 'work') {
-      const z0 = lerp(22, 28, r());
-      pts = [
-        { p: [-side * 62, 26, 80], v: 13, m: 'flap', roll: 0 },
-        { p: [-side * 24, 18, 55], v: 12, m: 'flap', roll: 0.4 },
-        { p: [side * 10, 11, 38], v: 9, m: 'cup', roll: 0.95 },
-        { p: [side * 5, 6, z0 + 6], v: 7, m: 'cup', roll: 0.5 },
-        { p: [-side * 1.5, 3.2, z0], v: 5.5, m: 'cup', roll: 0.1, feet: true },
-        { p: [-side * 7, 6.5, z0 + 2], v: 8, m: 'flap', roll: -0.2 },
-        { p: [-side * 34, 22, 48], v: 13, m: 'flap', roll: 0 }
-      ];
-    } else if (kind === 'buzz') {
-      const z = lerp(15, 26, r()), y = lerp(2.5, 6, r());
-      pts = [{ p: [-side * (z * 0.8 + 8), y + 1, z + 3], v: 15 }, { p: [0, y, z], v: 15 }, { p: [side * (z * 0.8 + 8), y + 1.5, z - 2], v: 15 }];
-    } else if (kind === 'high') {
-      const z = lerp(55, 80, r()), y = lerp(20, 27, r());
-      pts = [{ p: [-side * (z * 0.75 + 10), y, z], v: 12 }, { p: [0, y + 1, z - 3], v: 12 }, { p: [side * (z * 0.75 + 10), y + 2, z - 5], v: 12 }];
-    } else { // pass
-      const z = lerp(32, 62, r()), y = lerp(7, 17, r());
-      pts = [{ p: [-side * (z * 0.75 + 8), y + 2, z + 6], v: 11 }, { p: [0, y, z], v: 11 }, { p: [side * (z * 0.75 + 8), y + 3, z - 4], v: 11 }];
-    }
-    // fly in from far off and leave the same way, so birds never pop in or out of view
-    const LEAD = 140, ext = (a, b, up) => { const d = a.map((v, i) => v - b[i]), L = Math.hypot(...d) || 1; const o = a.map((v, i) => v + d[i] / L * LEAD); o[1] += up; return o; };
-    pts.unshift({ p: ext(pts[0].p, pts[1].p, 14), v: pts[0].v * 1.1, m: 'flap', roll: 0 });
-    pts.push({ p: ext(pts[pts.length - 1].p, pts[pts.length - 2].p, 16), v: pts[pts.length - 1].v * 1.15, m: 'flap', roll: 0 });
-    pts.forEach(q => { q.v *= spd; q.m = q.m || 'flap'; q.roll = q.roll || 0; q.p[1] += EYE - 1; }); // paths were laid out for a 1 yd eye
-    return samplePath(pts);
-  }
-  // Walk the curve in small steps and time it by distance, so speed follows the path smoothly.
-  // Speeds ease between the points and are limited by how fast a duck can really speed up or brake.
-  const ACCEL = 3.5, BRAKE = 5.5; // yd/s per second
-  function samplePath(pts) {
-    const n = pts.length, P = k => pts[clamp(k, 0, n - 1)].p;
-    const ghost = (a, b) => a.map((v, i) => 2 * v - b[i]); // extra point past each end
-    const S = [], V = [], seg = [], uu = [];
-    for (let i = 0; i < n - 1; i++) {
-      const p0 = i === 0 ? ghost(P(0), P(1)) : P(i - 1), p3 = i + 2 >= n ? ghost(P(n - 1), P(n - 2)) : P(i + 2);
-      const chord = Math.hypot(...P(i + 1).map((v, k) => v - P(i)[k])), steps = Math.max(4, Math.ceil(chord / 0.6));
-      for (let j = (i === 0 ? 0 : 1); j <= steps; j++) {
-        const u = j / steps, e = u * u * (3 - 2 * u);
-        S.push(crPoint(p0, P(i), P(i + 1), p3, u)); V.push(lerp(pts[i].v, pts[i + 1].v, e)); seg.push(i); uu.push(u);
-      }
-    }
-    const D = [0]; for (let k = 1; k < S.length; k++) D.push(D[k - 1] + Math.hypot(S[k][0] - S[k - 1][0], S[k][1] - S[k - 1][1], S[k][2] - S[k - 1][2]));
-    for (let k = 1; k < S.length; k++) V[k] = Math.min(V[k], Math.sqrt(V[k - 1] * V[k - 1] + 2 * ACCEL * (D[k] - D[k - 1]))); // can't speed up too fast
-    for (let k = S.length - 2; k >= 0; k--) V[k] = Math.min(V[k], Math.sqrt(V[k + 1] * V[k + 1] + 2 * BRAKE * (D[k + 1] - D[k]))); // or brake too hard
-    const T = [0]; for (let k = 1; k < S.length; k++) T.push(T[k - 1] + (D[k] - D[k - 1]) / Math.max(1, (V[k] + V[k - 1]) / 2));
-    return { pts, S, T, seg, uu, dur: T[T.length - 1] };
-  }
-  function pathAt(path, t) {
-    const { pts, S, T, seg, uu } = path; t = clamp(t, 0, path.dur - 1e-6);
-    let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
-    const f = (t - T[lo]) / Math.max(1e-6, T[hi] - T[lo]);
-    const pos = S[lo].map((v, i) => v + (S[hi][i] - v) * f);
-    const i = seg[lo], u = uu[lo], a = pts[i], b = pts[i + 1];
-    return { pos, mode: u < 0.85 ? a.m : b.m, roll: lerp(a.roll, b.roll, u), feet: !!(a.feet || (b.feet && u > 0.6)) };
+  // ---------- flight: js/core/flight.js flies the birds; this gives it the lie of the land ----------
+  function flightPlace() {
+    const F = (G.hunt && G.hunt.flight) || {}, hole = decoys.find(d => d.jerk) || { X: 0, Z: 20 }; // the hunt's own flight lines: see CONTRIBUTING.md
+    return FLY.makePlace({ wind: [WIND.x, WIND.z], hole: { X: hole.X, Z: hole.Z }, decoys: decoys.filter(d => !d.jerk), from: F.from || 'sides', climb: F.climb || 24, bend: F.bend || -1, channel: F.channel == null ? 0.5 : F.channel, eye: EYE });
   }
 
   // ---------- tunables: fixed for now, meant to improve with levels later ----------
@@ -263,33 +169,34 @@
     let kind = r() < 0.48 ? 'work' : r() < 0.55 ? 'pass' : 'high';
     if (sp.group === 'teal' && r() < 0.35) kind = 'buzz';
     if (attract) kind = r() < 0.5 ? 'pass' : 'high';
-    const path = makePath(kind, side, r, sp);
     const [fmin, fmax] = sp.flight.flock || [2, 6];
     const n = clamp(Math.round(lerp(fmin, Math.min(fmax, sp.group === 'teal' ? 7 : 5), r())), 1, 7);
     const birds = [];
-    const tight = sp.group === 'teal' ? 0.55 : 1;
-    for (let i = 0; i < n; i++) birds.push(makeBird(id, r() < 0.56 ? 'drake' : 'hen', i, r, tight));
+    for (let i = 0; i < n; i++) birds.push(makeBird(id, r() < 0.56 ? 'drake' : 'hen', i, r));
     // mixed flocks: a look-alike tags along
     if (r() < 0.22) {
       const pool = (sp.lookalikes || []).map(x => parseLook(x).id).filter(x => mix[x] && x !== id);
       const other = pool.length ? pool[Math.floor(r() * pool.length)] : weightedPick(mix, r);
-      if (SP[other]) birds.push(makeBird(other, r() < 0.5 ? 'drake' : 'hen', n, r, tight));
+      if (SP[other]) birds.push(makeBird(other, r() < 0.5 ? 'drake' : 'hen', n, r));
     }
-    G.flocks.push({ id, sp, path, t: 0, birds, kind, came: false, shotAt: false, viol: false, attract });
+    const fl = { id, sp, birds, kind, viol: false, attract, talkT: 1 + Math.random() * 4 };
+    fl.flight = new FLY.Flight({ place: flightPlace(), sp, birds, kind, side, r, on: (what, e) => birdEvent(fl, what, e) });
+    if (!attract && G.t < 12) for (let k = G.t < 4 ? 9 : 5; k > 0; k--) fl.flight.update(1); // you were set up before shooting light: the first birds are already on their way
+    G.flocks.push(fl);
   }
-  function makeBird(id, sex, i, r, tight) {
-    const sp = SP[id];
-    return { id, sp, sex, key: `${id}_${(G.hunt.eclipse && sex === 'drake') ? 'hen' : sex}`, eclipse: !!G.hunt.eclipse,
-      off: [(r() - 0.5) * 7 * tight + (i % 2 ? 1 : -1) * i * 0.9 * tight, (r() - 0.5) * 3 * tight, (r() - 0.5) * 5 * tight - i * 0.6],
-      ph: r() * 10, wob: sp.flight.style === 'erratic' ? 0.8 : 0.3, alive: true, lastFlip: false, minRange: 999 };
+  function makeBird(id, sex, i, r) {
+    return { id, birdId: true, sp: SP[id], sex, key: `${id}_${(G.hunt.eclipse && sex === 'drake') ? 'hen' : sex}`, eclipse: !!G.hunt.eclipse, ph: r() * 10, alive: true, minRange: 999 };
   }
-
-  function birdWorld(fl, b, t) {
-    const st = pathAt(fl.path, t);
-    const w = b.wob;
-    const pos = [st.pos[0] + b.off[0] + Math.sin(t * 1.7 + b.ph) * w, st.pos[1] + b.off[1] + Math.sin(t * 2.3 + b.ph * 1.3) * w * 0.6, st.pos[2] + b.off[2]];
-    pos[1] = Math.max(0.8, pos[1]);
-    return { pos, st };
+  const onWater = b => b.act === 'sit';
+  // how long a live bird is drawn, in px: flying birds get the full size boost, eased down to about the decoys' size as they settle
+  const birdLen = (b, range) => lenPx(b.sp, range) * lerp(SIT_K, 1, clamp(b.pos[1] / 6, 0, 1));
+  // a bird touched down or jumped: splash, and somebody usually has something to say about it
+  function birdEvent(fl, what, e) {
+    const b = e.b, X = b.pos[0], Z = b.pos[2];
+    G.fx.push({ k: 'splash', X, Z, t: 0, small: true });
+    if (fl.attract) return;
+    if (what === 'touch') sfx.land(X, Z);
+    else { sfx.flush(X, Z); if (b.sex === 'hen' && Math.random() < 0.6) sfx.voice(b, 'alarm'); }
   }
 
   // ---------- rules ----------
@@ -331,8 +238,7 @@
     const cands = [];
     for (const fl of G.flocks) for (const b of fl.birds) {
       if (!b.alive) continue;
-      const { pos } = birdWorld(fl, b, fl.t);
-      const p = project(...pos); const L = lenPx(b.sp, p.range);
+      const pos = b.pos, p = project(...pos), L = birdLen(b, p.range); if (!p.vis) continue;
       const R = L * 0.4 + cone; // in the pattern if the shot cone touches the bird's body
       const d = Math.hypot(p.sx - tx, p.sy - ty);
       if (d < Math.max(R, assist) * 1.9) cands.push({ fl, b, pos, p, d, R });
@@ -343,15 +249,14 @@
     let outcome = 'miss';
     if (near) G.fx.push({ k: 'txt', x: tx, y: ty - 26, t: 0, s: `${Math.round(near.p.range)} yds`, c: near.p.range > 45 ? '#ff6b5b' : near.p.range > 35 ? '#ffcf4a' : '#ffffff' });
     const hits = cands.filter(c => c.d < c.R);
-    let anyHit = false, skybust = false, legalKills = 0, illegal = false;
+    let anyHit = false, skybust = false, legalKills = 0, illegal = false; // legalKills: birds shot on the wing
     hits.forEach((c, i) => {
       const r = c.p.range;
       if (r > 45) skybust = true;
       const pk = r <= 35 ? 0.95 : r <= 45 ? 0.62 : 0.1;
-      if (Math.random() < pk * (i === 0 ? 1 : 0.6)) { if (kill(c)) legalKills++; else illegal = true; anyHit = true; }
-      c.fl.shotAt = true;
+      if (Math.random() < pk * (i === 0 ? 1 : 0.6)) { const sat = onWater(c.b); if (!kill(c)) illegal = true; else if (!sat) legalKills++; anyHit = true; }
     });
-    if (!hits.length && near) near.fl.shotAt = true;
+    for (const fl of G.flocks) fl.flight.shot(hits.some(c => c.fl === fl)); // the gun goes off: everything close flares
     if (skybust) { G.score -= 50; toast('Skybusting: too far, −50', 'bad'); outcome = 'sky'; }
     // hidden bonus: more than one legal bird with one shot
     if (!illegal && !G.bust && legalKills >= 3) bonus('Triple!', 150, '3 birds, 1 shot');
@@ -365,17 +270,23 @@
   function kill(c) {
     const { fl, b, pos, p } = c;
     b.alive = false;
-    const st = pathAt(fl.path, fl.t), st2 = pathAt(fl.path, fl.t + 0.05);
-    const vel = st2.pos.map((v, i) => (v - st.pos[i]) / 0.05 * 0.45);
-    G.fallers.push({ b, pos: pos.slice(), vel: [vel[0], 2.5, vel[2]], spin: (Math.random() - 0.5) * 6, rot: 0, t: 0, flip: b.lastFlip, yaw0: b.yaw3 || 0 });
-    sfx.thud();
+    const swat = onWater(b), yaw0 = b.psi / B3.DEG;
+    if (swat) floatBird(b, pos[0], pos[2], yaw0);
+    else {
+      const vel = [b.vel[0] * 0.55, 1.6, b.vel[2] * 0.55], tf = (vel[1] + Math.sqrt(vel[1] ** 2 + 21 * pos[1])) / 10.5; // seconds until it hits the water
+      // bend the fall so it comes down in front of you, where you can see to retrieve it
+      const Z = Math.max(7, pos[2] + vel[2] * tf), xm = 0.7 * Z, X = clamp(pos[0] + vel[0] * tf, -xm, xm);
+      vel[0] = (X - pos[0]) / tf; vel[2] = (Z - pos[2]) / tf;
+      G.fallers.push({ b, pos: pos.slice(), vel, spin: (Math.random() - 0.5) * 6, rot: 0, t: 0, yaw0 });
+    }
     const leg = legality(b);
     const entry = { id: b.id, sex: b.sex, key: b.key, range: Math.round(p.range), ok: leg.ok, why: leg.why, eclipse: b.eclipse };
     G.bag.push(entry);
     let verdict;
     if (leg.ok) {
       let pts = 100, extra = '';
-      if (p.range >= 20 && p.range <= 35) { pts += 25; extra = ' · clean shot +25'; }
+      if (swat) extra = ' · on the water';
+      else if (p.range >= 20 && p.range <= 35) { pts += 25; extra = ' · clean shot +25'; }
       verdict = { pts, msg: `+${pts} ${label(b.sp, b.sex, b.eclipse)}${extra}`, kind: 'good', ms: 1900 };
     } else {
       fl.viol = true; G.lastShotViolation = true;
@@ -391,6 +302,11 @@
     updateHud();
     if (G.bag.length >= G.hunt.rules.bag && !G.limitHit) { G.limitHit = true; G.limitAt = 90 - G.time; toast('Limited out. Retrieve your birds', 'good', 1800); }
     return true;
+  }
+  // a downed bird on the water, belly-up or tipped on its side
+  function floatBird(b, X, Z, yaw) {
+    G.floaters.push({ b, X, Z, t: 0, yaw: yaw + (Math.random() - 0.5) * 60, belly: Math.random() < 0.4, tilt: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 8) });
+    G.fx.push({ k: 'splash', X, Z, t: 0 }); sfx.splash(X, Z);
   }
   function applyVerdict(v) { G.score += v.pts; toast(v.msg, v.kind, v.ms); updateHud(); }
 
@@ -531,18 +447,19 @@
     const r = G.rng; G.schedule = [];
     let t = 0.5; while (t < 72) { G.schedule.push(t); t += lerp(5.2, 8.5, r()); }
     G.spawnR = mulberry(G.seed ^ 0xabcdef);
-    showOnly(null); $('#hud').style.display = 'block'; $('#shells').style.display = 'flex'; $('#reloadBtn').style.display = 'block'; closeCallIt(); updateReloadUI();
+    showOnly(null); $('#hud').style.display = 'block'; $('#shells').style.display = 'flex'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'block'; closeCallIt(); updateReloadUI();
     updateShells(); updateHud();
-    sfx.ambience(true);
+    sfx.ambience(true); caller.notes = []; G.callT = 0; $('#callBtn .txt').textContent = 'Call';
+    if (!store.get('called', false)) setTimeout(() => { if (G.state === 'play') toast('Hold Call for each quack. Let go to end the note', 'info', 3600); }, 2500);
   }
 
   function update(dt) {
     G.t += dt;
     if (G.state === 'play') {
       G.time -= dt;
-      while (G.schedule.length && G.schedule[0] <= 90 - G.time) { G.schedule.shift(); spawnFlock(G.spawnR, false); if (G.spawnR() < 0.5) sfx.quack(); }
+      while (G.schedule.length && G.schedule[0] <= 90 - G.time) { G.schedule.shift(); spawnFlock(G.spawnR, false); }
       if (G.bust) { G.bustT -= dt; if (G.bustT <= 0) endHunt(false); }
-      updateReload(dt);
+      updateReload(dt); updateCall(dt);
       if (G.hold && !G.bust) updateHold(dt);
       // limited out: the hunt ends once every bird is in hand
       if (G.limitHit && !G.limitTimer && !G.retrieve.length && !G.fallers.length && !G.bust) G.limitTimer = 1.8 + limitBonuses() * 1.2;
@@ -556,22 +473,54 @@
     if (G.state === 'paused') return;
     // flocks
     for (const fl of G.flocks) {
-      fl.t += dt;
-      for (const b of fl.birds) if (b.alive) { const { pos } = birdWorld(fl, b, fl.t); b.minRange = Math.min(b.minRange, Math.hypot(...pos)); }
+      const fg = fl.flight; fg.update(dt);
+      let near = 1e9;
+      for (const b of fl.birds) if (b.alive) { const d = Math.hypot(...b.pos); b.minRange = Math.min(b.minRange, d); near = Math.min(near, d); }
+      if (fl.attract || G.state !== 'play') continue;
+      if (fg.phase === 'leave' && near > 75 && !fl.judged) { fl.judged = true; flockLeft(fl); }
+      talk(fl, near, dt);
     }
-    const done = G.flocks.filter(f => f.t >= f.path.dur || f.birds.every(b => !b.alive));
-    for (const fl of done) if (!fl.attract && G.state === 'play') flockLeft(fl);
-    G.flocks = G.flocks.filter(f => !done.includes(f));
+    G.flocks = G.flocks.filter(fl => !fl.flight.done);
+    if (G.state === 'play') sfx.wings(G.flocks);
     // fallers
     for (const f of G.fallers) {
       f.t += dt; f.vel[1] -= 10.5 * dt;
       f.pos = f.pos.map((v, i) => v + f.vel[i] * dt); f.rot += f.spin * dt;
-      if (f.pos[1] <= 0) { f.pos[1] = 0; f.done = true; const xm = 0.42 * Math.max(2, f.pos[2]); f.pos[0] = clamp(f.pos[0], -xm, xm); /* keep it on screen to retrieve */ G.floaters.push({ b: f.b, X: f.pos[0], Z: f.pos[2], flip: f.flip, t: 0, yaw: f.yaw0 + f.rot * 30 + (Math.random() - 0.5) * 60, belly: Math.random() < 0.4, tilt: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 8) }); G.fx.push({ k: 'splash', X: f.pos[0], Z: f.pos[2], t: 0 }); sfx.splash(); }
+      if (f.pos[1] <= 0) { f.done = true; floatBird(f.b, f.pos[0], f.pos[2], f.yaw0 + f.rot * 30); }
     }
     G.fallers = G.fallers.filter(f => !f.done);
     for (const e of G.fx) e.t += dt;
     G.fx = G.fx.filter(e => e.t < (e.k === 'splash' ? 1.6 : e.k === 'txt' ? 1.1 : e.k === 'flash' ? 0.12 : 0.45));
     for (const fl of G.floaters) fl.t += dt;
+  }
+
+  // birds talk now and then: the ones circling and the ones on the water most of all
+  function talk(fl, near, dt) {
+    fl.talkT -= dt; if (fl.talkT > 0) return;
+    const live = fl.birds.filter(b => b.alive), ph = fl.flight.phase; fl.talkT = (ph === 'down' ? 1.6 : 2.6) + Math.random() * 4.5;
+    if (!live.length || near > 110) return;
+    sfx.voice(live[Math.floor(Math.random() * live.length)], ph === 'down' ? 'sit' : 'fly');
+  }
+
+  // ---------- the duck call: hold the button for each note ----------
+  function callDown() {
+    if (G.state !== 'play' || G.bust || caller.on) return;
+    sfx.callOn(caller.press(G.t)); $('#callBtn').classList.add('on');
+  }
+  function callUp() {
+    if (!caller.on) return;
+    const c = caller.release(G.t); sfx.callOff(); $('#callBtn').classList.remove('on');
+    if (G.state !== 'play') return;
+    store.set('called', true);
+    $('#callBtn .txt').textContent = { hail: 'Hail call', greet: 'Greeting', feed: 'Feeding', quack: 'Quack' }[c.what]; G.callT = 1.4;
+    let turned = null, flared = false;
+    for (const fl of G.flocks) { const did = fl.flight.hear(c.what, c.dur); if (did === 'turned') { turned = fl; fl.judged = false; } if (did === 'flared') flared = true; }
+    // don't name them: telling them apart is the game
+    if (turned) toast('They heard you. Here they come', 'good', 1700); else if (flared) toast('Too loud up close. They flared', 'bad', 1700);
+  }
+  function updateCall(dt) {
+    if (caller.on && caller.held(G.t) >= window.Calling.LONGEST) callUp(); // out of breath
+    if (G.callT > 0) { G.callT -= dt; if (G.callT <= 0) $('#callBtn .txt').textContent = 'Call'; }
   }
 
   function flockLeft(fl) {
@@ -603,7 +552,7 @@
     for (const e of G.fx) if (e.k === 'splash') {
       const p = project(e.X, 0, e.Z), k = e.t / 1.6;
       ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - k)})`; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.ellipse(p.sx, p.sy, 6 + k * 46, 2 + k * 10, 0, 0, Math.PI * 2); ctx.stroke();
+      const q = e.small ? 0.55 : 1; ctx.beginPath(); ctx.ellipse(p.sx, p.sy, (6 + k * 46) * q, (2 + k * 10) * q, 0, 0, Math.PI * 2); ctx.stroke();
     }
     // wakes around birds left on the water
     for (const f of G.floaters) { const p = project(f.X, 0, f.Z), L = lenPx(f.b.sp, p.range) * WATER_K * 1.15; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(p.sx, p.sy + L * 0.03, L * 0.62, L * 0.08, 0, 0, Math.PI * 2); ctx.stroke(); }
@@ -612,7 +561,7 @@
     // effects layer: splash droplets, muzzle flash, shot rings, yardage
     ctx = fctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, fgc.width, fgc.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    for (const e of G.fx) if (e.k === 'splash' && e.t < 0.4) {
+    for (const e of G.fx) if (e.k === 'splash' && !e.small && e.t < 0.4) {
       const p = project(e.X, 0, e.Z);
       ctx.fillStyle = `rgba(255,255,255,${0.8 - e.t * 2})`; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(p.sx + (i - 3) * 4, p.sy - Math.sin((i + 1) * 0.9) * 22 * (0.4 - e.t) * 3, 2, 0, Math.PI * 2); ctx.fill(); }
     }
@@ -640,31 +589,31 @@
     const items = [];
     for (const d of decoys) if (!d.jerk) items.push({ kind: 'decoy', d, key: d.key, X: d.X, Y: 0, Z: d.Z });
     for (const f of G.floaters) items.push({ kind: 'float', f, b: f.b, key: f.b.key, X: f.X, Y: 0, Z: f.Z });
-    for (const fl of G.flocks) for (const b of fl.birds) if (b.alive) { const w = birdWorld(fl, b, fl.t); items.push({ kind: 'fly', fl, b, key: b.key, st: w.st, X: w.pos[0], Y: w.pos[1], Z: w.pos[2] }); }
+    for (const fl of G.flocks) for (const b of fl.birds) if (b.alive) items.push({ kind: onWater(b) ? 'swim' : 'fly', b, key: b.key, X: b.pos[0], Y: b.pos[1], Z: b.pos[2] });
     for (const f of G.fallers) items.push({ kind: 'fall', f, b: f.b, key: f.b.key, X: f.pos[0], Y: f.pos[1], Z: f.pos[2] });
     for (const it of items) it.p = project(it.X, it.Y, it.Z);
     items.sort((a, b) => b.p.range - a.p.range);
     for (const it of items) {
-      if (!FL.has(it.key) || it.Z < 1.6) continue;
+      if (!FL.has(it.key)) continue;
       const id = spOfKey(it.key), S = D3.SPECIES[id], sp = SP[id] || SP[id.replace('decoy_', '').replace('scaup', 'lesser_scaup')] || { sizeIn: S.sizeIn || 23 };
-      const p = it.p; if (!p.vis) continue;
-      const L = lenPx(sp, p.range) * (it.kind === 'decoy' ? DECOY_K * WATER_K : it.kind === 'float' ? WATER_K * 1.15 : 1);
+      const p = it.p; if (!p.vis || p.range < 2) continue;
+      const L = it.kind === 'fly' || it.kind === 'swim' ? birdLen(it.b, p.range) : lenPx(sp, p.range) * (it.kind === 'decoy' ? DECOY_K * WATER_K : it.kind === 'float' ? WATER_K * 1.15 : 1);
       if (p.sx < -L * 1.5 || p.sx > W + L * 1.5 || p.sy < -L * 1.2 || p.sy > H + L * 0.3) continue;
       const k = L / 61 * (61.4 / (S.modelLen || 61.4)) * DPR;
-      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k, ray: [it.X, it.Y - EYE, Math.max(0.5, it.Z)], haze: 1 - Math.exp(-p.range * hazeBase()), hazeCol: W3.hazeAt(p.sx, p.sy) };
+      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k, ray: [it.X, it.Y - EYE, it.Z], haze: 1 - Math.exp(-p.range * hazeBase()) * clamp((FLY.GONE - p.range) / 45, 0, 1), hazeCol: W3.hazeAt(p.sx, p.sy) };
       if (it.kind === 'fly') {
-        const b = it.b, ahead = birdWorld(it.fl, b, it.fl.t + 0.05).pos;
-        const v = [(ahead[0] - it.X) / 0.05, (ahead[1] - it.Y) / 0.05, (ahead[2] - it.Z) / 0.05], hs = Math.hypot(v[0], v[2]);
-        const yaw = Math.atan2(v[0], v[2]) / B3.DEG;
-        if (b.yaw3 == null) b.yaw3 = yaw;
-        let dy = yaw - b.yaw3; while (dy > 180) dy -= 360; while (dy < -180) dy += 360;
-        b.turn3 = (b.turn3 || 0) + ((dt > 0 ? dy / dt : 0) - (b.turn3 || 0)) * Math.min(1, dt * 4);
-        b.yaw3 = yaw;
-        const cupped = it.st.mode === 'cup' && Math.sin(G.t * 0.9 + b.ph) > -0.6;
-        const mode = cupped ? 'cupped' : 'flap', rl = cupped ? 18 : 45;
-        const pose = B3.flyPose(b, mode, dt, t, S);
-        if (pose.feet > 0) pose.feet = it.st.feet ? pose.feet : 0;
-        o.yaw = yaw; o.pitch = Math.atan2(v[1], Math.max(1, hs)) / B3.DEG * 0.7; o.roll = clamp(-b.turn3 * 0.35, -rl, rl); o.pose = pose;
+        const b = it.b, v = b.vel, hs = Math.hypot(v[0], v[2]), landing = b.act === 'land' && b.landK > 0, jumping = b.act === 'jump';
+        let pose = B3.flyPose(b, b.mode === 'cup' ? 'cupped' : b.mode, dt, t, S);
+        if (pose.feet > 0) pose.feet = b.feet ? pose.feet : 0;
+        if (landing && B3.landPose) pose = B3.landPose(b.landK, t, b.ph); else if (jumping && B3.jumpPose) pose = B3.jumpPose(b.jumpK, t, b.ph);
+        o.yaw = b.psi / B3.DEG; o.roll = -b.bank / B3.DEG; o.pose = pose;
+        o.pitch = clamp(Math.atan2(v[1], Math.max(3, hs)) / B3.DEG * 0.7, -30, 40) * (landing || jumping ? 0.2 : 1);
+      } else if (it.kind === 'swim') { // a live duck on the water
+        const b = it.b;
+        o.yaw = b.psi / B3.DEG; o.pitch = 1.5 * Math.sin(t * 1.5 + b.ph); o.roll = 2 * Math.sin(t * 1.2 + b.ph * 1.3); o.cy += Math.sin(t * 1.5 + b.ph) * 0.5 * DPR;
+        if (B3.swimPose) o.pose = B3.swimPose(t, b.ph, { alert: b.react > 0 ? 1 : 0.35 }); else { o.pose = B3.restPose; o.noWings = true; }
+        o.clipY = B3.SWIM_CLIP == null ? -2.6 : B3.SWIM_CLIP;
+        R.drawDuck(it.key, Object.assign({}, o, { refl: { a: 0.55, col: W3.waterAt(p.sx, p.sy + L * 0.08), wob: [0.9 * DPR, 6.283 / (5 * DPR), t * 2.6 + b.ph] } }));
       } else if (it.kind === 'fall') {
         const f = it.f;
         o.yaw = f.yaw0 + f.rot * 40; o.roll = f.rot * 55; o.pitch = -15 - Math.min(60, f.t * 70); o.pose = B3.tumblePose(f.t, it.b.ph || 0);
@@ -727,8 +676,8 @@
     bonusQ.length = 0; setTimeout(() => { if (!bonusBusy) $('#bonus').className = ''; }, 700);
     if (limited) { G.score += 150; }
     if (G.bust) G.score = 0; // ticketed: the whole hunt scores zero
-    G.state = 'end'; sfx.ambience(false);
-    closeCallIt(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = 'none';
+    callUp(); G.state = 'end'; sfx.wings([]); sfx.ambience(false);
+    closeCallIt(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'none';
     const legal = G.bag.filter(b => b.ok).length, viol = G.bag.filter(b => !b.ok).length;
     const best = store.get('best', {}); const prevBest = best[G.hunt.id] || 0;
     if (G.score > prevBest) { best[G.hunt.id] = G.score; store.set('best', best); }
@@ -862,30 +811,7 @@
     }
   }
 
-  // ---------- audio (synthesised, no files) ----------
-  const sfx = (() => {
-    let ac = null, muted = store.get('muted', false), amb = null;
-    const ok = () => { if (muted) return null; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return null; } return ac; };
-    const noise = (a, dur) => { const b = a.createBuffer(1, Math.floor(a.sampleRate * dur), a.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = a.createBufferSource(); s.buffer = b; return s; };
-    return {
-      unlock() { ok(); },
-      setMuted(m) { muted = m; store.set('muted', m); if (m && amb) { try { amb.stop(); } catch (e) { /* already stopped */ } amb = null; } },
-      get muted() { return muted; },
-      shot() { const a = ok(); if (!a) return; const t = a.currentTime;
-        const n = noise(a, 0.6), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'lowpass'; f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(380, t + 0.45);
-        g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55); n.connect(f).connect(g).connect(a.destination); n.start(t);
-        const o = a.createOscillator(), og = a.createGain(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.25); og.gain.setValueAtTime(0.7, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(og).connect(a.destination); o.start(t); o.stop(t + 0.32); },
-      splash() { const a = ok(); if (!a) return; const t = a.currentTime + 0.05; const n = noise(a, 0.5), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.7; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45); n.connect(f).connect(g).connect(a.destination); n.start(t); },
-      thud() { },
-      dry() { const a = ok(); if (!a) return; const t = a.currentTime; const n = noise(a, 0.05), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'highpass'; f.frequency.value = 2400; g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); n.connect(f).connect(g).connect(a.destination); n.start(t); },
-      load() { const a = ok(); if (!a) return; const t = a.currentTime; for (const [dt, fq] of [[0, 1800], [0.09, 900]]) { const n = noise(a, 0.06), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = fq; f.Q.value = 2; g.gain.setValueAtTime(0.3, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.06); n.connect(f).connect(g).connect(a.destination); n.start(t + dt); } },
-      quack() { const a = ok(); if (!a) return; let t = a.currentTime + 0.1;
-        for (let i = 0; i < 3; i++) { const o = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(300 - i * 20, t); o.frequency.exponentialRampToValueAtTime(210, t + 0.16); f.type = 'bandpass'; f.frequency.value = 1150; f.Q.value = 3; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12 - i * 0.03, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.17); o.connect(f).connect(g).connect(a.destination); o.start(t); o.stop(t + 0.2); t += 0.21 + i * 0.03; } },
-      blip(good) { const a = ok(); if (!a) return; const t = a.currentTime; const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(good ? 660 : 220, t); o.frequency.exponentialRampToValueAtTime(good ? 990 : 160, t + 0.12); g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.18); },
-      ambience(on) { const a = ok(); if (!a) return; if (!on) { if (amb) { try { amb.stop(); } catch (e) { /* ignore */ } amb = null; } return; } if (amb) return;
-        const n = noise(a, 4), f = a.createBiquadFilter(), g = a.createGain(); n.loop = true; f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0.05; n.connect(f).connect(g).connect(a.destination); n.start(); amb = n; }
-    };
-  })();
+  const sfx = window.Sounds.create(store, () => W3.yaw); // js/core/sounds.js
 
   // ---------- share ----------
   // Shares a link to /share (functions/share.js), which gives Facebook and other apps a preview card with
@@ -938,6 +864,7 @@
   app.addEventListener('pointerup', lookEnd); app.addEventListener('pointercancel', lookEnd);
   window.addEventListener('keydown', e => {
     if (G.state !== 'play') return;
+    if (e.key === ' ' || e.key === 'c') { e.preventDefault(); if (!e.repeat) callDown(); return; }
     const k = 0.06;
     if (e.key === 'ArrowLeft') W3.look(-k, 0); else if (e.key === 'ArrowRight') W3.look(k, 0);
     else if (e.key === 'ArrowUp') W3.look(0, k); else if (e.key === 'ArrowDown') W3.look(0, -k);
@@ -947,10 +874,15 @@
     e.preventDefault();
   });
   $('#reloadBtn').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); startReload(); });
-  function pause() { if (G.state !== 'play') return; G.state = 'paused'; navStack.length = 0; showOnly('ovPause'); }
+  window.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'c') callUp(); });
+  const cb = $('#callBtn');
+  cb.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); try { cb.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } callDown(); });
+  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) cb.addEventListener(k, callUp);
+  cb.addEventListener('contextmenu', e => e.preventDefault());
+  function pause() { if (G.state !== 'play') return; callUp(); sfx.wings([]); G.state = 'paused'; navStack.length = 0; showOnly('ovPause'); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   $('#bResume').addEventListener('click', () => { G.state = 'play'; showOnly(null); last = performance.now(); });
-  $('#bQuit').addEventListener('click', () => { G.state = 'menu'; G.flocks = []; G.fallers = []; G.floaters = []; G.retrieve = []; stopReload(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = 'none'; closeCallIt(); sfx.ambience(false); navStack.length = 0; go('ovTitle'); });
+  $('#bQuit').addEventListener('click', () => { G.state = 'menu'; G.flocks = []; G.fallers = []; G.floaters = []; G.retrieve = []; stopReload(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'none'; closeCallIt(); sfx.ambience(false); navStack.length = 0; go('ovTitle'); });
   $('#bHunts').addEventListener('click', () => { sfx.unlock(); huntList(); go('ovHunts'); });
   $('#bGuide').addEventListener('click', () => { guideList(); go('ovGuide'); });
   $('#bHow').addEventListener('click', () => go('ovHow'));
@@ -995,5 +927,5 @@
   requestAnimationFrame(loop);
 
   // test hooks (harmless in production)
-  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, readyBirds, brief, startHunt, fire, project, birdWorld, lenPx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
+  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, readyBirds, brief, startHunt, fire, project, lenPx, callDown, callUp, caller, sfx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
 })();
