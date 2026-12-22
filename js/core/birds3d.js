@@ -128,7 +128,7 @@
     const S = D3.SPECIES[sp];
     // decoys from .glb models are read from their files (no paint); if a file can't load, the sculpted decoy stands in
     const src = S && S.glb ? S.load(sex).then(m => Object.assign(S.paint(sex), { model: m }), e => {
-      console.warn('decoy model:', e); const fb = sp + '_sculpt'; if (!D3.SPECIES[fb]) throw e;
+      console.warn('decoy model:', e); const fb = D3.SPECIES[sp + '_sculpt'] ? sp + '_sculpt' : 'decoy_mallard_sculpt'; if (!D3.SPECIES[fb]) throw e;
       return Pool.get(fb, sex, urgent).then(tx => ({ fallback: fb, tx }));
     }) : Pool.get(sp, sex, urgent);
     const p = src.then(tx => {

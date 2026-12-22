@@ -200,9 +200,9 @@
     const S = D3.SPECIES[speciesId], tx = txIn || S.paint(sex);
     if (S.glb) { // decoys from .glb models: one mesh with the paint in its vertex colours (tx.model, read by D3.parseGLB)
       const md = { key, S, sex, model: true };
-      md.body = this.mesh(tx.model);
-      const g = Math.round(S.gloss * 255);
-      md.T = { body: this.tex({ w: 1, h: 1, alb: new Uint8Array([255, 255, 255, 255]), mat: new Uint8Array([0, g, 0, 128]) }, false) };
+      const g = Math.round(S.gloss * 255), sheet = tx.model.sheet;
+      md.body = this.mesh(sheet ? Object.assign({}, tx.model, { col: null }) : tx.model); md.painted = !!sheet;
+      md.T = { body: sheet ? this.tex(sheet, false) : this.tex({ w: 1, h: 1, alb: new Uint8Array([255, 255, 255, 255]), mat: new Uint8Array([0, g, 0, 128]) }, false) };
       md.tx = { iriBody: tx.iriBody, iriWing: tx.iriWing };
       this.models[key] = md;
       return md;
@@ -538,9 +538,10 @@
       gl.drawElements(gl.TRIANGLES, opt.count || mesh.n, gl.UNSIGNED_SHORT, (opt.first || 0) * 2);
     };
     gl.uniform3fv(u.uShoulder, md.S.shoulder); gl.uniform2f(u.uWingR, md.S.wingTex.r0, md.S.wingTex.r1 - md.S.wingTex.r0);
-    if (md.model) { // .glb decoy: same passes as a sculpted decoy, vertex paint, no relief
-      if (rf) { gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(false, false, false, false); draw(md.body, md.T.body, { bump: 0, vc: true }); gl.colorMask(true, true, true, true); }
-      draw(md.body, md.T.body, { bump: 0, vc: true });
+    if (md.model) { // .glb decoy: same passes as a sculpted decoy; painted from its sheet with feather relief, or from vertex paint
+      const vc = !md.painted;
+      if (rf) { gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(false, false, false, false); draw(md.body, md.T.body, { bump: 0, vc }); gl.colorMask(true, true, true, true); }
+      draw(md.body, md.T.body, { bump: rf ? 0 : S.bump, vc });
       if (rf) { gl.disable(gl.BLEND); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
       gl.bindVertexArray(null); return;
     }

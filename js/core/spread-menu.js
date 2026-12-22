@@ -156,7 +156,8 @@
       $('#sWho').textContent = sel ? 'Change this decoy:' : 'Change all of them, or tap one:';
       const kb = $('#sKinds'), keep = kb.scrollLeft; kb.innerHTML = '';
       const has = (id) => (sel ? [sel] : st.decoys).some((d) => d.key.replace(/_(drake|hen)$/, '') === id);
-      for (const k of env.kinds().sort((a, b) => has(b.id) - has(a.id))) // what's out already comes first
+      const rank = (k) => (has(k.id) ? 1000 : 0) + ((st.hunt && st.hunt.mix[k.sp.id]) || 0);
+      for (const k of env.kinds().sort((a, b) => rank(b) - rank(a))) // what's out already comes first, then what's flying here
         for (const sex of sel ? ['drake', 'hen'] : ['drake']) {
         const b = button(kb, `${env.thumb(`${k.sp.id}_${sex}`)}${env.shortName(k.sp.name)}${sel ? ` ${sex}` : ''}`, (sel ? sel.key === `${k.id}_${sex}` : has(k.id)) ? 'on' : '', () => {
           if (sel) sel.key = `${k.id}_${sex}`; else for (const d of st.decoys) d.key = k.id + d.key.match(/_(drake|hen)$/)[0];

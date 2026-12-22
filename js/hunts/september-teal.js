@@ -13,5 +13,5 @@
   rules: { bag: 6, only: ['blue_winged_teal', 'green_winged_teal'] },
   text: ['Teal only: blue-winged and green-winged', 'Bag limit: 6 teal', 'Wood ducks, shovelers, mallards and everything else: closed'],
   tip: 'Shovelers flash the same powder-blue forewing as blue-winged teal. Look for the huge spoon bill and the bigger, slower bird. Wood ducks have long square tails and big heads.',
-  decoys: { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] },
+  decoys: { drake: ['decoy_blue_winged_teal_drake', 'decoy_green_winged_teal_drake'], hen: ['decoy_blue_winged_teal_hen', 'decoy_green_winged_teal_hen'] },
 });

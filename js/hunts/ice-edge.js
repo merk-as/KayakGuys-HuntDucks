@@ -12,5 +12,5 @@
   rules: { bag: 6, limits: { mallard: { max: 4, hen: 2 }, northern_pintail: { max: 1 }, redhead: { max: 2 }, canvasback: { max: 1 } } },
   text: ['Bag limit: 6 ducks total', 'Mallards: 4, no more than 2 hens', 'Pintail: 1', 'Redheads: 2', 'Canvasback: 1'],
   tip: 'Late-season hen mallards and gadwall both look brown against the snow. Check the wing: blue speculum is a mallard, a white square is a gadwall. Count your hens.',
-  decoys: { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] },
+  decoys: { drake: ['decoy_mallard_drake', 'decoy_mallard_drake', 'decoy_gadwall_drake'], hen: ['decoy_mallard_hen', 'decoy_gadwall_hen'] },
 });
