@@ -43,7 +43,7 @@
   // EYE: your eye height sitting in a kayak, in yards. BIRD_K: birds are drawn bigger than life so you can
   // read field marks on a phone (1 = true size). Decoys and birds on the water get a smaller boost.
   let W = 390, H = 844, DPR = 1, EYE = W3.eye, bgKey = '';
-  let BIRD_K = BIRD_SIZES[OPT.birds] || BIRD_SIZES.normal; const WATER_K = 0.8, SIT_K = 0.72;
+  let BIRD_K = BIRD_SIZES[OPT.birds] || BIRD_SIZES.normal; const WATER_K = 0.8, SIT_K = 0.8;
   function resize() {
     const r = app.getBoundingClientRect();
     W = r.width; H = r.height; DPR = Math.min(2, window.devicePixelRatio || 1);
