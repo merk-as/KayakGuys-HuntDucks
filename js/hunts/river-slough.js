@@ -13,5 +13,5 @@
   rules: { bag: 6, limits: { wood_duck: { max: 3 }, mallard: { max: 4, hen: 2 } } },
   text: ['Bag limit: 6 ducks total', 'Wood ducks: 3', 'Mallards: 4, no more than 2 hens', 'Everything else counts toward your 6'],
   tip: 'Wood ducks come in fast and low with their heads up. Look for the long square tail and, on hens, the white teardrop around the eye. A fourth woodie ends your hunt.',
-  decoys: { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] },
+  decoys: { drake: ['decoy_green_winged_teal_drake', 'decoy_mallard_drake'], hen: ['decoy_mallard_hen', 'decoy_green_winged_teal_hen'] },
 });

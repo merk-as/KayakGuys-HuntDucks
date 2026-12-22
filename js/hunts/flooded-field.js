@@ -12,5 +12,5 @@
   rules: { bag: 6, limits: { mallard: { max: 4, hen: 2 }, northern_pintail: { max: 1 } } },
   text: ['Bag limit: 6 ducks total', 'Mallards: 4, no more than 2 hens', 'Pintail: 1', 'Everything else counts toward your 6'],
   tip: 'Pintails pour into fields in big flocks, so it is easy to shoot a second one. Look for the long thin neck, slim wings and needle tail. Hen pintails are plain gray-brown with a gray bill.',
-  decoys: { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] },
+  decoys: { drake: ['decoy_northern_pintail_drake', 'decoy_mallard_drake'], hen: ['decoy_mallard_hen', 'decoy_northern_pintail_hen'] },
 });

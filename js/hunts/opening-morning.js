@@ -12,5 +12,5 @@
   rules: { bag: 6, limits: { mallard: { max: 4, hen: 2 }, northern_pintail: { max: 1 }, wood_duck: { max: 2 } } },
   text: ['Bag limit: 6 ducks total', 'Mallards: 4, no more than 2 hens', 'Pintail: 1', 'Wood ducks: 2', 'Everything else counts toward your 6'],
   tip: 'Hen mallards and gadwall look alike. Watch the wing: blue speculum with white borders is a mallard, a white square on the trailing edge is a gadwall.',
-  decoys: { drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] },
+  decoys: { drake: ['decoy_mallard_drake', 'decoy_gadwall_drake', 'decoy_mallard_drake', 'decoy_american_wigeon_drake'], hen: ['decoy_mallard_hen', 'decoy_gadwall_hen'] },
 });

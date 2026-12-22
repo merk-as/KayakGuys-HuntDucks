@@ -88,6 +88,13 @@ for (const sp of SPECIES) {
 for (const p of W.CONFUSION || []) for (const k of ['a', 'b']) if (!SP[p[k]]) err(`confusion pair "${p.title}" names unknown species "${p[k]}"`);
 for (const [k, v] of Object.entries(W.THUMBS || {})) if (!existsSync(join(root, v))) err(`thumbnail for ${k} points at ${v}, which does not exist`);
 
+// decoys drawn from files: every model and paint sheet must be there
+for (const S of Object.values(D3SP)) if (S.glb) {
+  for (const sex of ['drake', 'hen']) for (const f of [S.glb[sex], ...((S.sheets && S.sheets[sex]) || [])]) {
+    if (!f || !existsSync(join(root, f.split('?')[0]))) err(`decoy "${S.id}" ${sex} needs ${f}, but that file does not exist`);
+  }
+}
+
 const HUNTS = W.KG_HUNTS || [];
 if (!HUNTS.length) err('no hunts were registered (js/hunts/*.js)');
 const ids = new Set();

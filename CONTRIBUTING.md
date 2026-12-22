@@ -36,7 +36,7 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `rules.limits` | Optional. Per-species limits, for example `mallard: { max: 4, hen: 2 }`. `max: 0` means closed. |
 | `text` | The rules as shown on the briefing screen. |
 | `tip` | One ID tip for this hunt. |
-| `decoys` | Decoy models for the spread, for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. |
+| `decoys` | Decoy models for the spread, for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. The lists are dealt out in turn, so repeat a name to get more of it. There are `mallard`, `gadwall`, `green_winged_teal`, `blue_winged_teal`, `northern_pintail`, `american_wigeon`, `northern_shoveler`, `scaup`, `canvasback` and `redhead`, each with `_drake` and `_hen`. |
 
 Optional: to give a new hunt its own Facebook/link preview when players share their score, add it to `HUNTS` in `functions/share.js` and put a 1200x630 picture in `images/share/`. Without that it shares with the general picture. `node tools/check.mjs` reminds you.
 
