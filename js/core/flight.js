@@ -149,7 +149,7 @@
     this.maxBank = (teal ? 60 : o.sp.group === 'wood' ? 55 : 48) * DEG;
     this.interest = { work: 0.5, buzz: 0.35, pass: 0.15, high: 0.05 }[o.kind] + o.r() * 0.1;
     if (P.draw != null) this.interest += (P.draw - 0.85) * 0.45 + (P.match ? 0.06 : 0); // what they think of the decoys
-    this.landK = this.hab.land * (P.draw == null ? 1 : lerp(0.25, 1.13, P.draw)); this.spooked = false; this.called = 0; this.heard = 0; this.keen = lerp(0.25, 1, o.r()); // some ducks have heard it all before
+    this.landK = this.hab.land * (P.draw == null ? 1 : lerp(0.25, 1.13, P.draw)); this.spooked = false; this.called = 0; this.heard = 0; this.keen = lerp(0.35, 1, o.r()); this.perk = 0; // some ducks have heard it all before
     this.phase = 'in';
     this.sitT = 0; this.upT = 0;
     this.R = this.firstRoute(o.side);
@@ -237,7 +237,10 @@
     if (here.tag === 'swing' && this.phase === 'in') this.phase = 'swing';
     const loose = this.phase === 'final' ? 0.15 : 1; // they stop jinking once they are locked on
     const jink = this.twist * loose * (0.2 * Math.sin(this.t * 1.7 + this.birds[0].ph) + 0.13 * Math.sin(this.t * 2.9 + this.birds[0].ph * 2));
-    const err = wrap(Math.atan2(tgt.x - L.x, tgt.z - L.z) + jink - L.psi);
+    let err = wrap(Math.atan2(tgt.x - L.x, tgt.z - L.z) + jink - L.psi);
+    const perked = this.perk > 0 && this.perk < 1.5; // they heard the call: after a beat they set their wings and lean toward it
+    if (this.perk > 0) this.perk -= dt;
+    if (perked && (this.phase === 'pass' || this.phase === 'leave')) err = clamp(wrap(Math.atan2(-L.x, -L.z) - L.psi), -0.6, 0.6);
     const want = clamp(Math.atan(err * 1.7 * L.v / GRAV), -this.maxBank, this.maxBank);
     L.bank += clamp((want - L.bank) * 4.5, -2.6, 2.6) * dt;
     L.psi = wrap(L.psi + GRAV * Math.tan(L.bank) / Math.max(4, L.v) * dt);
@@ -246,7 +249,7 @@
     if (this.phase !== 'final' || R.len - R.s > 40) y = Math.max(y, floorAt(P, L.x + Math.sin(L.psi) * 8, L.z + Math.cos(L.psi) * 8), floorAt(P, L.x, L.z));
     L.vy += (clamp((y - L.y) * 1.1, -SINK, CLIMB) - L.vy) * Math.min(1, dt * 2.6);
     L.x += Math.sin(L.psi) * L.v * dt; L.z += Math.cos(L.psi) * L.v * dt; L.y = Math.max(1.5, L.y + L.vy * dt);
-    L.mode = this.phase === 'final' && R.len - R.s < 48 ? 'cup' : (this.phase === 'swing' && (L.vy < -0.7 || Math.abs(L.bank) > 0.5)) ? 'glide' : 'flap';
+    L.mode = this.phase === 'final' && R.len - R.s < 48 ? 'cup' : perked || (this.phase === 'swing' && (L.vy < -0.7 || Math.abs(L.bank) > 0.5)) ? 'glide' : 'flap';
     this.trail.push([this.t, L.x, L.y, L.z, L.psi, L.bank, L.mode]); if (this.trail.length > 400) this.trail.splice(0, 200);
     // decision time
     const left = R.len - R.s;
@@ -339,7 +342,7 @@
   Flight.prototype.step = function (dt) {
     const P = this.P; this.t += dt;
     const live = this.birds.filter((b) => b.alive);
-    if (live.some((b) => b.act === 'fly')) this.lead(dt);
+    if (live.some((b) => b.act === 'fly')) this.lead(dt); else if (this.perk > 0) this.perk -= dt;
     for (const b of live) {
       if (b.act === 'fly') {
         this.follow(b, dt);
@@ -395,14 +398,14 @@
         if (ph === 'final' || ph === 'swing') { this.leave(); this.spooked = true; return 'flared'; }
         return null;
       }
-      if (what === 'quack' || what === 'feed') { this.interest = Math.min(1, this.interest + 0.05 * k); this.landK = Math.min(0.75, this.landK + 0.06 * k * this.keen); if (ph === 'down') this.sitT = Math.min(18, this.sitT + 0.8 * k); }
+      if (what === 'quack' || what === 'feed') { this.interest = Math.min(1, this.interest + 0.05 * k); this.landK = Math.min(0.75, this.landK + 0.06 * k * this.keen); if (ph === 'down') { this.sitT = Math.min(18, this.sitT + 0.8 * k); this.perk = 1.6; } }
     } else {
-      const far = d > 95, gain = far ? { hail: 0.16, greet: 0.06, quack: 0, feed: 0 }[what] : { hail: 0.1, greet: 0.14, quack: 0.05, feed: 0.03 }[what];
+      const far = d > 95, gain = far ? { hail: 0.22, greet: 0.09, quack: dur > 0.35 ? 0.05 : 0, feed: 0 }[what] : { hail: 0.14, greet: 0.18, quack: 0.05, feed: 0.03 }[what];
       const away = L.x * Math.sin(L.psi) + L.z * Math.cos(L.psi) > 0 ? 1.2 : 1; // best when you are looking at their tails
-      this.interest = Math.min(1, this.interest + gain * k * away * this.keen * Math.pow(0.9, this.heard)); if (gain) this.heard++;
+      this.interest = Math.min(1, this.interest + gain * k * away * this.keen * Math.pow(0.9, this.heard)); if (gain) { this.heard++; if (this.perk <= 0 && this.r() < k * (0.4 + this.keen)) this.perk = 1.5 + this.r() * 0.35; }
     }
     if ((ph === 'pass' || ph === 'leave' || (ph === 'in' && this.kind !== 'work')) && this.interest > 0.55 && this.called < 2 && this.birds.some((b) => b.alive && b.act === 'fly') && this.birds.every((b) => !b.alive || b.act === 'fly')) {
-      this.called++; this.looked = true; this.decided = false; this.turnIn(); return 'turned';
+      this.called++; this.looked = true; this.decided = false; this.perk = 1.49; this.turnIn(); return 'turned';
     }
     // sold: skip the extra trip round
     if (ph === 'swing' && this.interest > 0.8 && !this.short) { this.short = true; this.turnIn(0); }
