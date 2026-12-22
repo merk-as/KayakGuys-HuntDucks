@@ -6,6 +6,8 @@
  * the best ones. Nothing here knows about "a U" or "a J-hook": the shapes work for the reasons they work
  * on the water.
  *
+ * Where there is water to use comes from the hunt's map: V is the map seen from the kayak (MarshMap.view).
+ *
  * Frame: X right, Z ahead of the kayak, in yards. wind = { x, z, k }: the way it blows toward, and how hard (0..1).
  */
 (function (root) {
@@ -14,32 +16,11 @@
   const lerp = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-  const NEAR = 9, FAR = 40;      // how close in and how far out you can set a decoy
   const MIN = 6, MAX = 16, DEFAULT = 12; // decoys in the spread
   const GAP = 1.5;               // decoys never sit closer than this, so they don't draw through each other
 
-  // ---------------------------------------------------------------------
-  //  The water: left and right edges of what you can use at each distance out
-  // ---------------------------------------------------------------------
-  function edges(scene, Z) {
-    const water = (scene && scene.water) || 'marsh';
-    let l = -(0.42 * Z + 4), r = 0.42 * Z + 4; // the lane kept clear of cover in every scene
-    if (water === 'river') { l = Math.max(l, -3.4 - 11.5 * smooth(2, 36, Z) + 1.6); r = Math.min(r, 19 + 5 * smooth(0, 40, Z) - 2.5); } // sandbar and cut bank: see riverShape in js/world/river.js
-    if (scene && scene.ice > 0) { // the open hole in the ice: see "shelf ice" in js/world/world3d.js
-      const ha = lerp(60, 17, scene.ice) - 3.5, hb = lerp(60, 19, scene.ice) - 3.5, q = 1 - ((Z - 21) / hb) ** 2, w = q > 0 ? ha * Math.sqrt(q) : 0;
-      l = Math.max(l, -w); r = Math.min(r, w);
-    }
-    return [l, r];
-  }
-  const farOf = (scene) => (scene && scene.ice > 0 ? Math.min(FAR, 21 + lerp(60, 19, scene.ice) - 5) : FAR);
-  function onWater(scene, X, Z, pad = 0) { const [l, r] = edges(scene, Z); return Z >= 4 && r - l > 2 && X > l + pad && X < r - pad; }
-  // the nearest spot a decoy can actually go
-  function fit(scene, X, Z) {
-    const z = clamp(Z, NEAR, farOf(scene)), [l, r] = edges(scene, z);
-    return { X: clamp(X, l + 0.6, r - 0.6), Z: z };
-  }
   // nudge decoys apart where they overlap; keep = one that stays put (the one under your thumb)
-  function settle(scene, list, keep) {
+  function settle(V, list, keep) {
     for (let n = 0; n < 12; n++) {
       let moved = false;
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -47,7 +28,7 @@
         if (d >= GAP) continue; moved = true;
         if (d < 0.01) { dx = 0.3 + i * 0.01; dz = 0.2; d = Math.hypot(dx, dz); }
         const ka = a === keep ? 0 : b === keep ? 1 : 0.5, m = (GAP - d + 0.02) / d;
-        Object.assign(a, fit(scene, a.X - dx * m * ka, a.Z - dz * m * ka)); Object.assign(b, fit(scene, b.X + dx * m * (1 - ka), b.Z + dz * m * (1 - ka)));
+        Object.assign(a, V.fit(a.X - dx * m * ka, a.Z - dz * m * ka)); Object.assign(b, V.fit(b.X + dx * m * (1 - ka), b.Z + dz * m * (1 - ka)));
       }
       if (!moved) break;
     }
@@ -94,13 +75,13 @@
   }
   /* What ducks make of the spread: { holes: [{ X, Z, s }], hole, draw, text, tip, tone }
    * holes: up to three landing spots, best first; draw: how much they like it, 0..1 (a good spread is about 0.85). */
-  function read(decoys, wind, scene) {
+  function read(decoys, wind, V) {
     const W = windOut(wind), set = decoys, all = [];
-    for (let Z = 5; Z <= 54; Z += 1) { const [l, r] = edges(scene, Z); for (let X = Math.ceil(l + 1.5); X <= r - 1.5; X += 1) { const s = score(X, Z, set, W); if (s > 0.02) all.push({ X, Z, s }); } }
+    for (let Z = 5; Z <= 54; Z += 1) for (let X = -46; X <= 46; X += 1) { if (Math.abs(X) > Z * 1.8 + 3 || !V.onWater(X, Z, 0.7)) continue; const s = score(X, Z, set, W); if (s > 0.02) all.push({ X, Z, s }); }
     all.sort((a, b) => b.s - a.s);
     const holes = [];
     for (const q of all) { if (holes.length >= 3 || (holes.length && q.s < holes[0].s * 0.75)) break; if (holes.every((h) => Math.hypot(h.X - q.X, h.Z - q.Z) > 8)) holes.push(q); }
-    if (!holes.length) holes.push({ X: 0, Z: 22, s: 0.02 });
+    if (!holes.length) holes.push({ X: V.mid.X, Z: V.mid.Z, s: 0.02 });
     // sit each one in the middle of its opening
     for (const h of holes) { let x = 0, z = 0, w = 0; for (const q of all) { if (Math.hypot(q.X - h.X, q.Z - h.Z) > 4 || q.s < h.s * 0.85) continue; const k = q.s * q.s; x += q.X * k; z += q.Z * k; w += k; } if (w) { h.X = x / w; h.Z = z / w; } h.range = Math.hypot(h.X, h.Z); }
     const best = holes[0].s, draw = clamp((best - 0.45) / 0.55, 0, 1) * lerp(0.75, 1, smooth(MIN - 2, DEFAULT, set.length));
@@ -146,14 +127,14 @@
     raft: { name: 'Raft', spots: (n) => { const out = [], cols = Math.ceil(Math.sqrt(n * 1.7)); for (let i = 0; i < n; i++) { const row = Math.floor(i / cols), c = i % cols, w = Math.min(cols, n - row * cols); out.push([-5 - row * 2.5 - Math.abs(c - (w - 1) / 2) * 0.35, (c - (w - 1) / 2) * 2.3 + (row % 2) * 0.9]); } return out; } },
   };
   const bestShape = (wind) => ({ face: 'raft', cross: 'hook', back: 'pods' }[windKind(wind).kind]);
-  function layout(shape, wind, scene, n, r) {
-    const W = windOut(wind), N = [W[1], -W[0]], T = scene && scene.water === 'river' ? { X: 2.5, Z: 20 } : { X: 0, Z: 20 };
+  function layout(shape, wind, V, n, r) {
+    const W = windOut(wind), N = [W[1], -W[0]], T = V.mid;
     const away = N[1] >= 0 ? 1 : -1;
     const pair = n >= 8 ? 2 : 0; // a couple of singles in close, off to the sides, where you can see the paint
-    const out = SHAPES[shape].spots(n - pair, away).map(([u, v]) => { u += (r() - 0.5) * 0.9; v += (r() - 0.5) * 0.9; return fit(scene, T.X + W[0] * u + N[0] * v, T.Z + W[1] * u + N[1] * v); });
-    for (let i = 0; i < pair; i++) out.push(fit(scene, (i ? 1 : -1) * lerp(2.3, 3, r()), lerp(10.5, 12.5, r())));
-    return settle(scene, out);
+    const out = SHAPES[shape].spots(n - pair, away).map(([u, v]) => { u += (r() - 0.5) * 0.9; v += (r() - 0.5) * 0.9; return V.fit(T.X + W[0] * u + N[0] * v, T.Z + W[1] * u + N[1] * v); });
+    for (let i = 0; i < pair; i++) { const s = (i ? 1 : -1) * lerp(2.3, 3, r()), d = lerp(10.5, 12.5, r()), L = Math.hypot(T.X, T.Z); out.push(V.fit((T.X * d + T.Z * s) / L, (T.Z * d - T.X * s) / L)); }
+    return settle(V, out);
   }
 
-  root.Spread = { NEAR, FAR, MIN, MAX, DEFAULT, GAP, edges, onWater, fit, settle, windFor, windAt, windKind, windText, score, read, pickHole, approach, closest, advice, SHAPES, bestShape, layout };
+  root.Spread = { MIN, MAX, DEFAULT, GAP, settle, windFor, windAt, windKind, windText, score, read, pickHole, approach, closest, advice, SHAPES, bestShape, layout };
 })(typeof window !== 'undefined' ? window : globalThis);

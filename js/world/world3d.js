@@ -12,8 +12,8 @@
  * Z straight ahead from the blind. three.js looks down -z, so game Z maps to three -z.
  */
 import * as THREE from 'three';
-import { buildCornField, makeHole } from './corn.js';
-import { buildRiver, willowCard } from './river.js?v=2026122201';
+import { buildCornField } from './corn.js?v=2026122210';
+import { buildRiver, willowCard } from './river.js?v=2026122210';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -54,10 +54,11 @@ vec3 skyCol(vec3 d){
   // d is a three.js direction: game azimuth = atan(x, -z)
   float el = asin(clamp(d.y, -1.0, 1.0));
   float az = atan(d.x, -d.z);
+  float da = mod(az - uSun.x + 3.14159265, 6.2831853) - 3.14159265; // the sun can be behind you
   float t = clamp(el / 0.6, 0.0, 1.0);
   vec3 c = t < 0.3 ? mix(uHz, uMid, s01(t / 0.3)) : mix(uMid, uZen, s01((t - 0.3) / 0.7));
   if (uHasGlow > 0.5) {
-    float dist = length(vec2((az - uSun.x) * 0.85, el - uSun.y));
+    float dist = length(vec2(da * 0.85, el - uSun.y));
     float g = 0.6 * exp(-dist / 0.2) + 0.4 * exp(-dist / 0.05) + 0.12 * exp(-dist / 0.7);
     c = mix(c, uGlow, clamp(g, 0.0, 1.0));
   }
@@ -70,7 +71,7 @@ function skyColJS(p, dir) { // dir: THREE.Vector3 (normalised); returns [r,g,b] 
   const t = clamp(el / 0.6, 0, 1);
   let c = t < 0.3 ? mix(p.hz, p.mid, s01(t / 0.3)) : mix(p.mid, p.zen, s01((t - 0.3) / 0.7));
   if (p.glow) {
-    const dist = Math.hypot((az - p.sun.az) * 0.85, el - p.sun.el);
+    const dist = Math.hypot(Math.atan2(Math.sin(az - p.sun.az), Math.cos(az - p.sun.az)) * 0.85, el - p.sun.el);
     const g = 0.6 * Math.exp(-dist / 0.2) + 0.4 * Math.exp(-dist / 0.05) + 0.12 * Math.exp(-dist / 0.7);
     c = mix(c, p.glow, clamp(g, 0, 1));
   }
@@ -482,10 +483,14 @@ W3.init = function (bgCanvas, fgCanvas, opts = {}) {
 // build (or rebuild) everything for a sky. seed varies the shoreline, islands and cover.
 // scene (optional, from the hunt file): { water: 'pond' | 'marsh' | 'big' | 'river' | 'field', season: 0..1,
 //   plants: { smartweed, sedge, millet, bulrush, cattail, stubble }, hide: 1, ice: 0..1, snow: 0..1, snowfall: 0..1 }
-W3.build = function (name, seed = 7, sceneCfg = null) {
-  skyName = PAL[name] ? name : 'dawn'; P = PAL[skyName];
+// V: the hunt's map seen from the kayak (MarshMap.view). keep: spots { X, Z } the hunter needs to see (the decoys and
+// where the ducks land), so tall cover close to the kayak is cut down in front of them.
+W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
+  if (!V) { const M = window.MarshMap.make({ id: 'plain', scene: sceneCfg || {} }); V = window.MarshMap.view(M, M.spots[0]); }
+  skyName = PAL[name] ? name : 'dawn';
+  // the sun stays put over the map: the palette gives it as seen from the first spot, so turning the kayak turns it
+  P = Object.assign({}, PAL[skyName], { sun: { az: PAL[skyName].sun.az + V.map.spots[0].h - V.pose.h, el: PAL[skyName].sun.el } });
   const SC = Object.assign({ water: 'marsh' }, sceneCfg || {});
-  SC.k = { pond: 0.6, marsh: 1, big: 1.8, river: 1, field: 1.25 }[SC.water] || 1; // how far away the bank is
   const snow = clamp(SC.snow || 0, 0, 1), ice = clamp(SC.ice || 0, 0, 1);
   const river = SC.water === 'river'; // a shallow sandy river with banks and timber (river.js) instead of the marsh
   for (const k in groups) { disposeGroup(groups[k]); }
@@ -569,47 +574,20 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     groups.bg.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c3(P.hillFar), side: THREE.DoubleSide, fog: false, transparent: true, opacity: 0.3 })));
   }
 
-  // shoreline: open water ahead, the far bank at 150-260 yd, marsh close in behind and beside the blind
-  // a river slough: a channel about 40 yd wide running out ahead of you and bending off to the left, with the
-  // kayak tucked against the right-hand bank. Worked out once as a table of bank distances by azimuth.
-  let riverTab = null;
-  if (SC.water === 'river') {
-    const half = (Z) => 21 + 3 * Math.sin(Z * 0.05 + 1.2), mid = (Z) => -6 - (Z > 36 ? 0.006 * (Z - 36) * (Z - 36) : 0);
-    riverTab = [];
-    for (let i = 0; i <= 720; i++) {
-      const az = (i / 720 - 0.5) * Math.PI * 2;
-      let r = 3; for (; r < 300; r += 0.5) { const X = Math.sin(az) * r, Z = Math.cos(az) * r; if (Z < -12 || Math.abs(X - mid(Z)) > half(Z)) break; }
-      riverTab.push(r);
-    }
-  }
-  // a flooded corn field: the edge of the standing corn around the knocked-down hole
-  const field = SC.water === 'field', hole = field ? makeHole() : null;
-  if (field) {
-    riverTab = [];
-    for (let i = 0; i <= 720; i++) { const az = (i / 720 - 0.5) * Math.PI * 2; let r = 0.5; for (; r < 300; r += 0.25) if (!hole.inside(Math.sin(az) * r, Math.cos(az) * r)) break; riverTab.push(r); }
-  }
-  const shore = (az) => { // distance to the bank in yards for a game azimuth (0 = ahead)
-    if (field) { const f = (((az / (Math.PI * 2) + 0.5) % 1 + 1) % 1) * 720, i = Math.floor(f); return lerp(riverTab[i], riverTab[Math.min(720, i + 1)], f - i); }
-    if (riverTab) { const f = (((az / (Math.PI * 2) + 0.5) % 1 + 1) % 1) * 720, i = Math.floor(f); return lerp(riverTab[i], riverTab[Math.min(720, i + 1)], f - i) + 3 * Math.sin(az * 23) * Math.sin(az * 7); }
-    const a = Math.abs(az);
-    const ahead = 150 + 40 * Math.sin(az * 3 + 0.7) + 20 * Math.sin(az * 7);
-    const side = 60 + 20 * Math.sin(az * 5 + 2);
-    return (a < 1.2 ? lerp(ahead, side, Math.pow(a / 1.2, 2)) : lerp(side, 14, clamp((a - 1.2) / 1.2, 0, 1))) * (a < 1.9 ? SC.k : lerp(SC.k, 1, clamp((a - 1.9) / 0.5, 0, 1)));
-  };
-  W3.shore = shore;
+  // F: yards to the edge of the cover at a spot (plus on the water, minus in the cover), straight from the map
+  const field = SC.water === 'field', F = V.water;
+  const swell = (x, z) => Math.sin(x * 0.11 + 1.3) * Math.sin(z * 0.09 + 0.4) * 0.6 + Math.sin(x * 0.037 + z * 0.05) * 0.4; // stands of cover rise and fall, -1..1
 
-  // marsh flats beyond the bank (a corn field has standing corn there instead, a river has its own banks)
+  // the marsh itself: flooded under the first few yards of cover, damp ground behind (corn and rivers have their own)
   if (!field && !river) {
     const snowC = new THREE.Color(0.8, 0.82, 0.85), cA = c3(P.marsh).lerp(snowC, snow * 0.8), cB = c3(P.gA).lerp(snowC, snow * 0.6), cC = c3(P.gC).lerp(snowC, snow * 0.5), cols = [];
-    const segA = 180, segR = 18, pos = [], idx = [];
-    for (let j = 0; j <= segR; j++) for (let i = 0; i <= segA; i++) {
-      const az = (i / segA - 0.5) * Math.PI * 2, t = j / segR;
-      const r0 = shore(az) - 4, r = lerp(r0, 1200, Math.pow(t, 1.6));
-      const y = 0.15 + t * t * 5 + Math.sin(az * 9 + j) * 0.4 * t;
-      pos.push(Math.sin(az) * r, y, -Math.cos(az) * r);
-      const c = cA.clone().lerp(R() > 0.5 ? cB : cC, R() * 0.5); cols.push(c.r, c.g, c.b);
-      if (j < segR && i < segA) { const k = j * (segA + 1) + i; idx.push(k, k + 1, k + segA + 1, k + 1, k + segA + 2, k + segA + 1); }
+    const segA = low ? 200 : 320, segR = low ? 60 : 90, pos = [], idx = [], wet = [], c = new THREE.Color();
+    for (let j = 0; j <= segR; j++) for (let i = 0; i < segA; i++) {
+      const az = i / segA * Math.PI * 2, r = 6 + 1194 * (Math.exp(4.6 * j / segR) - 1) / (Math.exp(4.6) - 1), X = Math.sin(az) * r, Z = Math.cos(az) * r, w = F(X, Z);
+      pos.push(X, w > 0 ? -0.5 : lerp(-0.3, 0.2, clamp((-w - 3) / 8, 0, 1)) + Math.max(0, r - 250) * 0.005 * clamp(-w / 20, 0, 1), -Z); wet.push(w > 3);
+      c.copy(cA).lerp(R() > 0.5 ? cB : cC, R() * 0.5); cols.push(c.r, c.g, c.b);
     }
+    for (let j = 0; j < segR; j++) for (let i = 0; i < segA; i++) { const a = j * segA + i, b = j * segA + (i + 1) % segA, d = a + segA, e = b + segA; if (!(wet[a] && wet[b] && wet[d] && wet[e])) idx.push(a, b, d, b, e, d); }
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); gg.setIndex(idx); gg.computeVertexNormals();
     groups.bg.add(new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
@@ -624,32 +602,35 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
     const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true); g.translate(0, h / 2 - 0.5, 0);
     groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, side: THREE.BackSide, alphaTest: 0.5 })));
   }
-  // the marsh edge: rows of cover along the bank, each one farther back, taller and hazier than the last,
-  // with stands that rise and fall and patches that catch the light
-  if (!field && !river) for (const [off, h, sd, far] of [[90, 4.5, 33, 0.46], [42, 4.1, 34, 0.28], [16, 3.8, 31, 0.1], [4, 2.8, 32, 0]]) {
-    const segs = 480, pos = [], uv = [], idx = [], col = [], mistC = c3(P.mist), c = new THREE.Color();
-    let len = R() * 40, prev = null;
-    for (let i = 0; i <= segs; i++) {
-      const az = (i / segs - 0.5) * Math.PI * 2, r = shore(az) + off;
-      const x = Math.sin(az) * r, z = -Math.cos(az) * r;
-      if (prev) len += Math.hypot(x - prev[0], z - prev[1]); prev = [x, z];
-      const u = len / (h * 8), hh = h * (0.9 + 0.16 * Math.sin(az * 9 + sd) + 0.08 * Math.sin(az * 23 + sd * 2));
-      const k = 1.0 + 0.16 * Math.sin(az * 17 + sd * 3) + 0.1 * Math.sin(az * 43 + sd);
-      c.setRGB(k, k, k * 0.96).lerp(new THREE.Color(1.5, 1.5, 1.5), far * 0.5);
-      pos.push(x, -0.3, z, x, hh, z); uv.push(u, 0, u, 1); col.push(c.r * 0.55, c.g * 0.55, c.b * 0.55, c.r, c.g, c.b);
-      if (i < segs) { const q = i * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+  // the marsh edge: rows of cover that follow the map's banks, each one farther back in than the last and
+  // hazier with distance, with stands that rise and fall and patches that catch the light
+  if (!field && !river) for (const [level, h, sd] of [[-3.5, 2.8, 32], [-12, 3.8, 31], [-32, 4.1, 34], [-70, 4.5, 33]]) {
+    const pos = [], uv = [], idx = [], col = [], hz = [], mistC = c3(P.mist), c = new THREE.Color();
+    for (const L of V.contour(level)) {
+      let len = R() * 40, open = false, px = 0, pz = 0;
+      L.forEach(([X, Z], i) => {
+        if (i % 2 && i < L.length - 1) return; // every other point is plenty
+        const d = Math.hypot(X, Z); if (d < 24 || d > 620) { open = false; return; } // close in, real plants do the job
+        if (open) len += Math.hypot(X - px, Z - pz); px = X; pz = Z;
+        const u = len / (h * 8), hh = h * lerp(0.6, 1, clamp((d - 35) / 90, 0, 1)) * (0.92 + 0.2 * swell(X, Z)), far = clamp((d - 50) / 420, 0, 0.46);
+        const k = 1.0 + 0.16 * Math.sin(X * 0.13 + sd) * Math.sin(Z * 0.11 + sd * 3) + 0.1 * Math.sin(X * 0.4 + Z * 0.3);
+        c.setRGB(k, k, k * 0.96).lerp(new THREE.Color(1.5, 1.5, 1.5), far * 0.5);
+        const q = pos.length / 3; pos.push(X, -0.3, -Z, X, hh, -Z); uv.push(u, 0, u, 1); hz.push(far, far); col.push(c.r * 0.55, c.g * 0.55, c.b * 0.55, c.r, c.g, c.b);
+        if (open) idx.push(q - 2, q, q - 1, q - 1, q, q + 1); open = true;
+      });
     }
+    if (!idx.length) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('haze', new THREE.Float32BufferAttribute(hz, 1));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     const m = new THREE.MeshLambertMaterial({ map: strip(sd % 2), vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.45, alphaToCoverage: true });
     m.onBeforeCompile = (sh) => { // haze between the rows, thickest low over the water
       sh.uniforms.uMistC = { value: new THREE.Vector3(mistC.r, mistC.g, mistC.b) };
-      sh.fragmentShader = 'uniform vec3 uMistC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uMistC, 1.0)).rgb, ${far.toFixed(2)} * (1.15 - 0.5 * vMapUv.y));`);
+      sh.vertexShader = 'attribute float haze; varying float vHaze;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHaze = haze;');
+      sh.fragmentShader = 'uniform vec3 uMistC; varying float vHaze;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uMistC, 1.0)).rgb, vHaze * (1.15 - 0.5 * vMapUv.y));`);
     };
-    m.customProgramCacheKey = () => 'edge' + far;
-    groups.bg.add(new THREE.Mesh(g, m));
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; groups.bg.add(mesh);
   }
 
   // first light: thin mist lying on the water out past the decoys
@@ -744,14 +725,15 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
         }
         // looking down close in you see into the water: dark, tea-stained shallows instead of a mirror
         vec3 deep = mix(uDeep, uDeep * vec3(1.35, 1.2, 0.95), smoothstep(12.0, 2.0, dist));
+        float lit = uHasRefl > 0.5 ? smoothstep(0.22, 0.5, dot(refl, vec3(0.3, 0.6, 0.1))) : 1.0; // no sun glitter where timber or a bank stands in its way
         vec3 c = mix(deep, refl * 0.93, clamp(fres + 0.2, 0.0, 1.0));
-        if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0); c += uGlit * s * 0.9; }
+        if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0) * lit; c += uGlit * s * 0.9; }
         c = mix(c, uFog, smoothstep(uFogNear, uFogFar, dist) * 0.8);
         float alpha = 1.0;
         if (uBed > 0.5) { // shallow river: the bottom is real geometry under here, so only the reflection is drawn on top
           alpha = clamp(fres * 1.1 + 0.03 + smoothstep(60.0, 400.0, dist) * 0.5, 0.0, 1.0);
           c = mix(refl * 0.95, uFog, smoothstep(uFogNear, uFogFar, dist) * 0.8);
-          if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0); c += uGlit * s * 0.9; alpha = max(alpha, clamp(s, 0.0, 1.0)); }
+          if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0) * lit; c += uGlit * s * 0.9; alpha = max(alpha, clamp(s, 0.0, 1.0)); }
         }
         gl_FragColor = vec4(pow(c, vec3(2.2)), alpha);
         #include <colorspace_fragment>
@@ -793,53 +775,52 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   const beds = { fg: {}, bg: {} };
   const put = (layer, kind, x, z, h, y) => { (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h, y]); };
   const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
-  if (river) buildRiver({ groups, P, p, R, low, rng, coverageMips, put, pick, lane, seed, hide: SC.hide, timeU: sway.uTime });
+  // is this spot between you and something you need to see? (a decoy, or where the ducks land)
+  const sights = keep.map((q) => { const d = Math.hypot(q.X, q.Z); return [Math.atan2(q.X, q.Z), d, Math.atan(1.5 / d) + 0.02]; });
+  const inSight = (gx, gz) => { const a = Math.atan2(gx, gz), r = Math.hypot(gx, gz); return sights.some(([b, d, w]) => r < d && Math.abs(a - b) < w + 0.25 / r); };
+  if (river) buildRiver({ groups, P, p, R, low, rng, coverageMips, put, pick, lane, inSight, view: V, hide: SC.hide, timeU: sway.uTime });
 
   if (!river) {
 
-  const nBank = field ? 0 : low ? 2200 : 5000;
-  for (let i = 0; i < nBank; i++) {
-    const az = (R() - 0.5) * Math.PI * 2, r = shore(az) + (R() - 0.45) * 16;
-    const tall = 0.75 + 0.35 * Math.sin(az * 11 + 1.3) * Math.sin(az * 4.7) + 0.15 * Math.sin(az * 37); // stands of taller cover along the bank
-    if (r < 22) continue; // the near marsh is the hide's job (it is drawn in front of the birds)
-    if (R() < 0.55) put('bg', W.cattail > 0 ? 'cattail' : pick(['sedge', 'millet', 'smartweed']), Math.sin(az) * r, -Math.cos(az) * r, lerp(1.3, 2.2, R()) * tall);
-    else { const r2 = r - 2 - R() * 6; put('bg', pick(['sedge', 'millet', 'smartweed']), Math.sin(az) * r2, -Math.cos(az) * r2, lerp(1.2, 2.0, R()) * tall); }
-  }
-  // points of marsh well off to the sides (kept out of the shooting lane so they never hide birds)
-  if (!field) for (const [gx0, gz0, gr] of [[-70, 120, 12], [85, 140, 15], [-115, 40, 10], [120, 60, 11]]) {
-    const gx = gx0 * SC.k, gz = gz0 * SC.k;
-    for (let i = 0; i < (low ? 120 : 260); i++) {
-      const a = R() * 6.28, rr = Math.sqrt(R()) * gr, x = gx + Math.cos(a) * rr, z = -(gz + Math.sin(a) * rr * 0.6);
-      if (rr < gr * 0.65) put('bg', pick(['cattail', 'bulrush']), x, z, lerp(1.1, 1.6, R()));
-      else put('bg', pick(['sedge', 'smartweed', 'millet']), x, z, lerp(0.9, 1.4, R()));
+  // the banks: plants along every edge of cover on the map, thickest where it's close enough to see them one by one
+  if (!field) {
+    const segs = []; let tot = 0;
+    for (const L of V.contour(-0.3)) for (let i = 1; i < L.length; i++) {
+      const [x0, z0] = L[i - 1], [x1, z1] = L[i], d = Math.hypot((x0 + x1) / 2, (z0 + z1) / 2); if (d < 11 || d > 300) continue;
+      tot += Math.hypot(x1 - x0, z1 - z0) / (1 + Math.pow(d / 42, 1.7)); segs.push([tot, x0, z0, x1, z1]);
+    }
+    const nBank = segs.length ? Math.min(low ? 2200 : 5200, Math.round(tot * (low ? 7 : 15))) : 0;
+    for (let i = 0; i < nBank; i++) {
+      const q = R() * tot; let a = 0, b = segs.length - 1; while (a < b) { const m = (a + b) >> 1; if (segs[m][0] < q) a = m + 1; else b = m; }
+      const [, x0, z0, x1, z1] = segs[a], t = R(), X = lerp(x0, x1, t) + (R() - 0.5) * 9, Z = lerp(z0, z1, t) + (R() - 0.5) * 9, w = F(X, Z), r = Math.hypot(X, Z);
+      if (r < 15 || w > 2.2 || (w > 0.2 && R() < 0.72)) continue; // a few stems stand out in the shallows
+      const tall = 0.9 + 0.28 * swell(X, Z);
+      if (w < -1.6 && R() < 0.75) put('bg', W.cattail > 0 && R() < 0.8 ? 'cattail' : pick(['bulrush', 'cattail', 'sedge']), X, -Z, lerp(1.1, 1.75, R()) * tall);
+      else put('bg', pick(['sedge', 'millet', 'smartweed']), X, -Z, lerp(0.75, 1.5, R()) * tall * (w > 0 ? 0.7 : 1));
     }
   }
   // the hide: cattails behind you, a thick mixed bed all round the kayak with a lane open in front
   if (!field) for (let i = 0; i < (low ? 260 : 520); i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
     const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
-    if (gz > 0) continue;
+    if (gz > 0 || (r > 6 && F(gx, gz) > 0.5)) continue;
     put(r < 9 ? 'fg' : 'bg', W.cattail > 0 ? 'cattail' : pick(['smartweed', 'millet', 'sedge']), gx, -gz, lerp(0.9, 1.5, R()));
   }
   const nHide = field ? 0 : Math.round((low ? 1000 : 2100) * (SC.hide || 1));
   for (let i = 0; i < nHide; i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(0.55, 15, Math.pow(R(), 1.35));
-    const gx = Math.sin(az) * r * 1.15, gz = Math.cos(az) * r;
+    const gx = Math.sin(az) * r * 1.15, gz = Math.cos(az) * r, w = F(gx, gz);
     const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.42 * Math.sqrt(1 - u * u) + 0.45) continue; // keep clear of the kayak
     if (r < 1.4 && gz > -0.3) continue; // nothing right in your face
+    if (r > 5.5 && w > 0.4 && (w > 3.5 || R() < 0.8)) continue; // the marsh ends where the map says it does
     let h = lerp(0.7, 1.3, R()) * (r < 3 ? 0.65 : 1), kind; // shorter right beside you so it frames the view
-    if (lane(gx, gz, 0.7)) { // shorter cover off the bow: it still stays below the decoys
+    if (lane(gx, gz, 0.7) && r < 9) { // shorter cover off the bow: it still stays below the decoys
       if (gz > 6.5 || gz < 1.4) continue;
       if (gz < 4.2 && Math.abs(gx) < 0.75) continue; // keep the bow of the kayak in sight
       h = lerp(0.32, 0.6, R()) * (0.75 + gz * 0.05); kind = pick(['sedge', 'smartweed', 'millet']);
-    } else kind = pick(['smartweed', 'sedge', 'millet', 'bulrush']);
+    } else if (gz > 0 && inSight(gx, gz)) { if (R() < 0.5) continue; h = lerp(0.3, 0.55, R()); kind = pick(['sedge', 'smartweed', 'millet']); } // cut down where it would hide a decoy
+    else kind = pick(['smartweed', 'sedge', 'millet', 'bulrush']);
     put(r < 8 ? 'fg' : 'bg', kind, gx, -gz, h);
-  }
-  // beds of cover out on the water, off to the sides of the spread
-  if (!field) for (const [bx0, bz0, br] of [[-38, 28, 9], [44, 36, 11], [-60, 70, 14], [58, 95, 12], [-24, 120, 10], [92, 40, 10], [-95, 45, 12]]) {
-    const bx = bx0 * Math.min(SC.k, 1.4), bz = bz0 * Math.min(SC.k, 1.4);
-    for (let i = 0; i < (low ? 70 : 150); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br; put('bg', pick(['smartweed', 'sedge', 'millet']), bx + Math.cos(a) * rr * 1.3, -(bz + Math.sin(a) * rr * 0.6), lerp(0.7, 1.3, R())); }
-    for (let i = 0; i < (low ? 14 : 30); i++) { const a = R() * 6.28, rr = Math.sqrt(R()) * br * 0.6; put('bg', pick(['bulrush', 'cattail']), bx + Math.cos(a) * rr, -(bz + Math.sin(a) * rr * 0.5), lerp(1.1, 1.5, R())); }
   }
   } // end of the marsh layout
   for (const layer of ['bg', 'fg']) for (const kind in beds[layer]) {
@@ -852,39 +833,42 @@ W3.build = function (name, seed = 7, sceneCfg = null) {
   }
 
   if (field) {
-    buildCornField({ R, low, bg: groups.bg, fg: groups.fg, sway, mips: coverageMips, renderer: bgR, hole,
+    buildCornField({ R, low, bg: groups.bg, fg: groups.fg, sway, mips: coverageMips, renderer: bgR, view: V, inSight,
       light: { hemiSky: c3(P.mid).lerp(new THREE.Color(1, 1, 1), 0.35), hemiGround: c3(P.marsh).multiplyScalar(0.6), hemiI: 1.9 * P.amb, sunCol: c3(P.sunCol), sunI: P.sunI, sunDir } });
   }
 
   // shelf ice: a skim of ice out from the bank, and a few broken pans floating where you paddled in
   if (ice > 0) {
-    const segs = 360, pos = [], col = [], uvs = [], idx = [];
-    const sk = c3(P.mid), cEdge = new THREE.Color(0.36, 0.4, 0.44), cIn = new THREE.Color(0.8, 0.83, 0.86).lerp(new THREE.Color(1.02, 1.03, 1.05), snow).lerp(sk, 0.12);
-    const jag = (az) => 2.5 * Math.sin(az * 31 + 1) + 1.6 * Math.sin(az * 67 + 2) + 1.2 * Math.sin(az * 113);
-    for (let i = 0; i <= segs; i++) {
-      const az = (i / segs - 0.5) * Math.PI * 2, sr = shore(az);
-      // the open hole: an oval of water kept open around the spread, and a little pocket around the kayak
-      const ha = lerp(60, 17, ice), hb = lerp(60, 19, ice), hz = 21, dx = Math.sin(az), dz = Math.cos(az);
-      const qa = dx * dx / (ha * ha) + dz * dz / (hb * hb), qb = -2 * dz * hz / (hb * hb), qc = hz * hz / (hb * hb) - 1;
-      const rHole = (-qb + Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
-      const rIn = Math.min(Math.max(rHole, 4.5) + jag(az) * (0.5 + ice * 0.5), sr - 1), rs = [rIn, rIn + 0.9, rIn + 2.2, sr + 8];
-      for (let j = 0; j < 4; j++) {
-        const x = Math.sin(az) * rs[j], z = -Math.cos(az) * rs[j]; pos.push(x, 0.03, z); uvs.push(x / 9, z / 9);
-        const c = j === 0 ? cEdge : j === 1 ? cEdge.clone().lerp(cIn, 0.35) : cIn; col.push(c.r, c.g, c.b); // a dark wet rim, then snow-dusted ice
-      }
-      if (i < segs) for (let j = 0; j < 3; j++) { const k = i * 4 + j; idx.push(k, k + 4, k + 1, k + 1, k + 4, k + 5); }
+    // one flat sheet on rings around you, cut away where the map has open water or cover
+    const NA = low ? 260 : 420, NR = low ? 90 : 150, pos = [], hold = [], idx = [], sk = c3(P.mid);
+    const cEdge = new THREE.Color(0.36, 0.4, 0.44), cIn = new THREE.Color(0.8, 0.83, 0.86).lerp(new THREE.Color(1.02, 1.03, 1.05), snow).lerp(sk, 0.12);
+    const [mx, my] = [V.pose.x, V.pose.y];
+    for (let j = 0; j <= NR; j++) for (let i = 0; i < NA; i++) {
+      const az = i / NA * Math.PI * 2, r = 2 + 398 * (Math.exp(4.4 * j / NR) - 1) / (Math.exp(4.4) - 1), X = Math.sin(az) * r, Z = Math.cos(az) * r;
+      const jag = 0.5 * Math.sin(X * 1.7 + mx) * Math.sin(Z * 1.9 + my) + 0.35 * Math.sin(X * 4.1 + Z * 2.3);
+      pos.push(X, 0.03, -Z); hold.push(Math.min(-V.open(X, Z), r - 4.6 - (Z > 0 && Math.abs(X) < 2.6 + Z * 0.2 && Z < 14 ? 11 : 0)) + jag); // you broke a pocket for the kayak, and a way out of it
+    }
+    for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) {
+      const a = j * NA + i, b = j * NA + (i + 1) % NA, c = a + NA, d = b + NA; if (Math.max(hold[a], hold[b], hold[c], hold[d]) < 0) continue;
+      const X = pos[a * 3], Z = -pos[a * 3 + 2]; if (F(X, Z) < -9) continue; idx.push(a, b, c, b, d, c);
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx);
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('hold', new THREE.Float32BufferAttribute(hold, 1)); g.setIndex(idx);
     // drawn after the water and nudged toward the camera, so it never flickers through the water far off
-    const iceMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map: iceTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
-    iceMesh.renderOrder = 1; groups.bg.add(iceMesh);
+    const iceMat = new THREE.MeshBasicMaterial({ map: iceTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 });
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 * 2 }, (_, i) => pos[(i >> 1) * 3 + (i % 2 ? 2 : 0)] / 9), 2));
+    iceMat.onBeforeCompile = (sh) => { // hold: yards in from the edge of the ice. A dark wet rim, then snow-dusted ice
+      sh.uniforms.uEdge = { value: cEdge }; sh.uniforms.uIn = { value: cIn };
+      sh.vertexShader = 'attribute float hold; varying float vHold;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHold = hold;');
+      sh.fragmentShader = 'uniform vec3 uEdge; uniform vec3 uIn; varying float vHold;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (vHold < 0.0) discard;\n diffuseColor.rgb *= mix(mix(uEdge, uIn, 0.35 * smoothstep(0.0, 0.9, vHold)), uIn, smoothstep(0.7, 2.2, vHold));');
+    };
+    const iceMesh = new THREE.Mesh(g, iceMat);
+    iceMesh.frustumCulled = false; iceMesh.renderOrder = 1; groups.bg.add(iceMesh);
     // broken pans: flat, jagged slabs a foot or two across, out of the shooting lane
     const pans = [], panTex = iceTex();
     for (let i = 0; i < (low ? 30 : 70) * ice; i++) {
       const az = (R() - 0.5) * Math.PI * 2, r = lerp(1.8, 16, Math.pow(R(), 0.8)), gx = Math.sin(az) * r, gz = Math.cos(az) * r;
-      if (lane(gx, gz, 0.7) && gz > 4.2) continue; const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.5) continue;
+      if ((lane(gx, gz, 0.7) && gz > 4.2) || F(gx, gz) < -2) continue; const u = (gz - 1.35) / 2.2; if (Math.abs(u) < 1 && Math.abs(gx) < 0.5) continue;
       const n = 5 + (R() * 3 | 0), rad = lerp(0.15, 0.5, R()), shape = new THREE.Shape();
       for (let k = 0; k < n; k++) { const a = k / n * 6.28 + R() * 0.5, rr = rad * (0.6 + R() * 0.5); k ? shape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : shape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
       const pg = new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false }); pg.rotateX(-Math.PI / 2); pg.translate(gx, -0.005, -gz);

@@ -41,7 +41,7 @@
   //  The place: wind, landing hole, and how high birds have to stay
   // ---------------------------------------------------------------------
   /* env: { wind: [x, z] the way the wind blows, hole: { X, Z }, decoys: [{X, Z}], from: 'sides' | 'ahead',
-   *        climb, bend, channel, eye,
+   *        climb, bend, channel, eye, water: (X, Z) => true on open water, course: the river's line from the map,
    *        draw: how much they like the spread, 0..1 (js/core/spread.js; a good one is about 0.85),
    *        match: true when there are decoys of their own kind out, shy: how jumpy they are close to the blind } */
   function makePlace(env) {
@@ -50,9 +50,9 @@
     P.W = [env.wind[0] / L, env.wind[1] / L]; // downwind; ducks land the other way, into the wind
     P.river = P.from === 'ahead';
     P.finalLen = P.river ? 88 : 54;           // how far downwind they line up
-    // the river's course, for birds that follow the water
+    // the river's course, for birds that follow the water: from far out ahead, past the kayak and on behind (from the map: MarshMap.view)
     const b = P.bend;
-    P.course = [[b * 98, 140], [b * 42, 108], [b * 12, 78], [-b * 3, 52], [0, 20], [0, -40]];
+    P.course = env.course || [[b * 98, 140], [b * 42, 108], [b * 12, 78], [-b * 3, 52], [0, 20], [0, -40]];
     return P;
   }
   function segDist(x, z, a, b) {
@@ -167,7 +167,7 @@
     });
   }
   Flight.prototype.firstRoute = function (side) {
-    const P = this.P, r = this.r, v = this.v, k = this.kind, up = P.climb, bd = P.bend;
+    const P = this.P, r = this.r, v = this.v, k = this.kind, up = P.climb;
     const far = (x, z, y) => { const L = Math.hypot(x, z); return [x / L * 205, y, z / L * 205]; };
     const start = (list) => { // stretch the first leg back to the haze
       const a = list[0], b = list[1], d = Math.hypot(a[0] - b[0], a[2] - b[2]), x = (a[0] - b[0]) / d, z = (a[2] - b[2]) / d;
@@ -176,11 +176,11 @@
     };
     if (P.river) {
       const water = r() < P.channel, c = 13 * v;
-      const inWater = [[bd * 98, 17, 140, c], [bd * 42, 12, 108, 12 * v], [bd * 12, 9, 78, 10 * v]], inTimber = [[side * 6, up + 8, 150, c], [side * 3, up + 2, 104, 12 * v], [P.hole.X + P.W[0] * 62, 15, P.hole.Z + P.W[1] * 62, 10 * v]];
+      const [c0, c1, c2] = P.course, inWater = [[c0[0], 17, c0[1], c], [c1[0], 12, c1[1], 12 * v], [c2[0], 9, c2[1], 10 * v]], inTimber = [[side * 6, up + 8, 150, c], [side * 3, up + 2, 104, 12 * v], [P.hole.X + P.W[0] * 62, 15, P.hole.Z + P.W[1] * 62, 10 * v]];
       if (k === 'work') return lineRoute(start(water ? inWater : inTimber).concat(finalPts(P, v, 46).map((q) => [q.x, q.y, q.z, q.v, 'final'])), 'in');
       if (k === 'buzz') { const y = lerp(3.5, 6, r()); return lineRoute(start(water ? inWater.map((q) => [q[0], q[1] - 2, q[2], 14.5 * v]) : inTimber.map((q) => [q[0], q[1], q[2], 14.5 * v])).concat([[0, y, lerp(18, 28, r()), 14.5 * v], [-side * 2, y + 7, -4, 14 * v], [-side * 6, up, -40, 14 * v], [-side * 30, up + 8, -220, 14 * v]]), 'pass'); }
       const y = k === 'high' ? up + 3 + r() * 8 : lerp(10, 17, r()), z = lerp(20, 45, r());
-      const mid = water ? [[bd * 98, y + 5, 140, 12 * v], [bd * 42, y + 3, 108, 12 * v], [bd * 12, y + 1, 78, 12 * v]] : [[side * 8, up + 8, 150, 12 * v], [side * 4, Math.max(y, up), 90, 12 * v]];
+      const mid = water ? [[c0[0], y + 5, c0[1], 12 * v], [c1[0], y + 3, c1[1], 12 * v], [c2[0], y + 1, c2[1], 12 * v]] : [[side * 8, up + 8, 150, 12 * v], [side * 4, Math.max(y, up), 90, 12 * v]];
       const down = mid.concat([[side * 3, y, z, 12 * v], [-side * 4, Math.max(y + 5, up), -34, 12 * v]]);
       const line = start(r() < 0.5 ? down : down.reverse()), e = line[line.length - 1], f = line[line.length - 2], d = Math.hypot(e[0] - f[0], e[2] - f[2]);
       return lineRoute(line.concat([[e[0] + (e[0] - f[0]) / d * 240, Math.max(e[1], up) + 5, e[2] + (e[2] - f[2]) / d * 240, 12 * v]]), 'pass');
@@ -272,9 +272,9 @@
     this.phase = 'landing';
     const flying = this.birds.filter((b) => b.alive && b.act === 'fly').sort((a, b) => a.lag - b.lag);
     for (const b of flying) {
-      let best = null, bs = -1;
+      let best = [P.hole.X, P.hole.Z], bs = -1;
       for (let k = 0; k < 40; k++) { // a clear patch of water near the hole, away from decoys and each other
-        const a = r() * 6.28, q = Math.sqrt(r()) * (3 + spots.length * 0.7), x = P.hole.X + Math.cos(a) * q * 1.5, z = P.hole.Z + Math.sin(a) * q;
+        const a = r() * 6.28, q = Math.sqrt(r()) * (3 + spots.length * 0.7), x = P.hole.X + Math.cos(a) * q * 1.5, z = P.hole.Z + Math.sin(a) * q; if (P.water && !P.water(x, z)) continue; // not up in the cover
         let d = 9; for (const s of spots.concat(P.decoys.map((e) => [e.X, e.Z]))) d = Math.min(d, Math.hypot(s[0] - x, (s[1] - z) * 1.3));
         if (d > bs) { bs = d; best = [x, z]; } if (d > 2.6) break;
       }

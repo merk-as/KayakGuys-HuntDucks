@@ -213,10 +213,10 @@
   // ---------------------------------------------------------------------
   // dawn: the sun is just up off to the right (the glow in the backdrop) and climbs through the hunt,
   // so the birds start dim and warm and brighten as the morning goes on
-  function lightFor(sky, progress) {
-    if (sky === 'overcast') return D3.lightAt(14, true, 150);
-    if (sky === 'clear') return D3.lightAt(30, false, 145);
-    return D3.lightAt(4 + 12 * (progress || 0), false, 105);
+  function lightFor(sky, progress, turn = 0) { // turn: degrees the sun has moved round you, clockwise
+    if (sky === 'overcast') return D3.lightAt(14, true, 150 + turn);
+    if (sky === 'clear') return D3.lightAt(30, false, 145 + turn);
+    return D3.lightAt(4 + 12 * (progress || 0), false, 105 + turn);
   }
 
   const lin = c => c.map(v => Math.pow(v / 255, 2.2));

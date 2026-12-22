@@ -27,8 +27,9 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `id` | Short unique name, letters only. Best scores are saved under it, so don't change it later. |
 | `name`, `sub` | Title and one-line description on the hunt list. |
 | `sky` | `dawn`, `clear` or `overcast`. Sets the light and the marsh colors. |
-| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: how far off the bank is; `river`: a shallow, sandy river bend with a steep cut bank on your right, a sandbar across the channel and cottonwood timber all round; `field`: a flooded corn field, where you sit in the edge of standing corn over a knocked-down hole; the corn is built in `js/world/corn.js`), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`, `willow`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
-| `flight` | Optional. Where the birds come from: `from` is `sides` (the default: they swing in across the marsh from left or right) or `ahead` (up or down a river channel in front of you, for hunts with banks and timber), `climb` (8 to 40 yards) is how high they climb before leaving over the trees, and for `ahead`, `bend` (-1 left, 1 right: which way the river turns out ahead) and `channel` (0 to 1: the share of birds that follow the water round the bend instead of coming over the trees). |
+| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: marsh plants and open water; `river`: a shallow, sandy river with steep cut banks, sandbars and cottonwood timber; `field`: a flooded corn field, where you sit in the edge of standing corn; the corn is built in `js/world/corn.js`), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`, `willow`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
+| `map` | The hunt from straight above. Every hunt should have its own: see **Draw a map** below. |
+| `flight` | Optional. Where the birds come from: `from` is `sides` (the default: they swing in across the marsh from left or right) or `ahead` (up or down a river channel in front of you, for hunts with banks and timber), `climb` (8 to 40 yards) is how high they climb before leaving over the trees, and for `ahead`, `channel` (0 to 1: the share of birds that follow the water round the bend instead of coming over the trees). |
 | `eclipse` | `true` for early season: drakes look like hens. |
 | `mix` | Which species fly and how often. Numbers are relative weights. Species ids are in `js/data/species.js`. |
 | `rules.bag` | Total bag limit. |
@@ -42,6 +43,21 @@ Optional: to give a new hunt its own Facebook/link preview when players share th
 
 Game limits are for the game only. Real regulations vary by state and season, so keep hunts realistic but
 don't present them as legal advice.
+
+## Draw a map
+
+The `map` in a hunt file is a handful of simple shapes. The game roughens the edges, scatters cover, builds the 3D scene and draws the picture on the map screen from it.
+
+- `across`: how wide the map is, in yards (about 200 to 450).
+- `water`: pools `{ at: [x, y], r: [half width, half height], turn: degrees }` and channels `{ path: [[x, y], ...], wide: yards }` (`wide` can be a list, one width per point).
+- `land`: islands and points, the same shapes, cut back out of the water.
+- `potholes` and `rafts` (0 to 1): little ponds back in the cover, and clumps of cover out in the water. `rough` (0 to 1) is how ragged the edges are.
+- `open`: only for hunts with `ice`. The water that isn't frozen.
+- `rows`: only for corn. The compass direction the rows run.
+- `spots`: two or three good places to put the kayak, `{ name, at: [x, y], face: compass degrees }`. The first is where a hunt starts, and it sets where the sun is. They slide to the nearest edge of cover.
+- For a river, the first `water` shape is the channel. Cut banks go on the outside of each bend and sandbars on the inside by themselves.
+
+`js/core/marsh-map.js` turns this into the lie of the land, and `js/core/marsh-paint.js` draws it from above.
 
 ## Work on the 3D scene
 

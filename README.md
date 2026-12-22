@@ -21,6 +21,7 @@ js/data/            species (colors, field marks, flight), look-alike pairs, fie
                     and the Kayak Guys articles shown after each hunt (articles.js)
 js/core/            the game itself (rules, scoring, shooting, retrieving), the duck engine, how ducks read
                     the decoys and the wind (spread.js) and the screen for moving decoys (spread-menu.js)
+                    each hunt's map from above (marsh-map.js) and how it is drawn (marsh-paint.js)
 js/vendor/          three.js
 tools/spread-sim.mjs  flies seeded hunts over different spreads, to tune how ducks react
 tools/check.mjs     checks everything; run it before every pull request

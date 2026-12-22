@@ -17,7 +17,7 @@
   function hexToRgb(h) { h = (h || '#888888').replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
   function rgbS(a, k = 1, alpha = 1) { const [r, g, b] = Array.isArray(a) ? a : hexToRgb(a); const f = v => Math.max(0, Math.min(255, Math.round(v * k))); return alpha >= 1 ? `rgb(${f(r)},${f(g)},${f(b)})` : `rgba(${f(r)},${f(g)},${f(b)},${alpha})`; }
   const CONFUSION = window.CONFUSION || [];
-  const SPREAD = window.Spread, SHY = 0.4; // SHY: how quick ducks are to pick you out up close
+  const MAPS = window.MarshMap, SPREAD = window.Spread, SHY = 0.4; // SHY: how quick ducks are to pick you out up close
   const FLY = window.Flight, caller = new window.Calling.Caller();
 
   // ---------- utils ----------
@@ -62,7 +62,7 @@
   let skyName = 'dawn', sceneOpts = null; // sceneOpts: the hunt's own marsh (water, season, plants)
   function buildBackground(seed) {
     if (bgKey === skyName && seed == null) return; bgKey = skyName;
-    W3.build(skyName, seed == null ? 7 : seed, sceneOpts);
+    const s = setupNow; W3.build(skyName, seed == null ? 7 : seed, sceneOpts, s && s.view, s ? s.decoys.concat(spread.holes) : []);
   }
 
   // ---------- ambient scene ----------
@@ -77,29 +77,45 @@
     if (setup) keys.push(...setup.decoys.map(d => d.key)); else { const ds = decoySet(hunt); keys.push(...ds.drake, ...ds.hen); }
     return [...new Set(keys)].filter(k => D3 && D3.SPECIES[k.slice(0, k.lastIndexOf('_'))]);
   }
-  /* The setup: the hunt's wind and the decoys { X, Z, key }. The hunter can change it on the spread screen
-   * (js/core/spread-menu.js); left alone, it is a sensible spread for the wind. js/core/spread.js has the
-   * layouts and works out how ducks read them. */
+  /* The setup: where the kayak sits on the hunt's map (js/core/marsh-map.js), the wind, and the decoys
+   * { X, Z, key }. The hunter can change it on the map screen (js/core/spread-menu.js); left alone, it is a
+   * good spot with a sensible spread for the wind. The wind belongs to the map (mapWind, east and north), so
+   * moving or turning the kayak changes where it comes from as you sit. */
   function makeSetup(hunt, seed) {
-    const r = mulberry(seed ^ 0x51f3), scene = (hunt && hunt.scene) || null;
-    const wind = SPREAD.windFor(r, ((hunt && hunt.flight) || {}).from === 'ahead'), shape = SPREAD.bestShape(wind);
-    const s = { hunt, scene, wind, seed, shape, decoys: [] };
-    setShape(s, shape, SPREAD.DEFAULT); return s;
+    const r = mulberry(seed ^ 0x51f3), scene = hunt.scene || null, map = MAPS.make(hunt);
+    const s = { hunt, scene, map, seed, shape: '', decoys: [] }, at = map.spots[0], w = SPREAD.windFor(r, !!map.river);
+    let W = [w.x, w.z];
+    s.pose = { x: at.x, y: at.y, h: at.h }; s.view = MAPS.view(map, s.pose);
+    if (map.river) { // down a river the wind follows the channel
+      const c = s.view.course, dx = c[3][0], dz = c[3][1], L = Math.hypot(dx, dz) || 1; W = [(w.x * dz + w.z * dx) / L, (w.z * dz - w.x * dx) / L];
+    }
+    s.windK = w.k; s.mapWind = MAPS.turnToMap(s.pose, W[0], W[1]);
+    setPose(s, s.pose, SPREAD.DEFAULT); return s;
+  }
+  // put the kayak somewhere else. A ready-made spread is laid out again for the new spot. One you set yourself
+  // comes along with a move; when you only turn, it stays where it is on the water.
+  function setPose(s, pose, n) {
+    const old = s.view, turned = Math.hypot(pose.x - s.pose.x, pose.y - s.pose.y) < 0.5;
+    s.pose = { x: pose.x, y: pose.y, h: pose.h }; s.view = MAPS.view(s.map, s.pose);
+    const [x, z] = MAPS.turnToKayak(s.pose, s.mapWind[0], s.mapWind[1]); s.wind = { x, z, k: s.windK };
+    if (s.shape !== 'own') { setShape(s, SPREAD.bestShape(s.wind), n); return; }
+    for (const d of s.decoys) { if (turned) { const m = old.toMap(d.X, d.Z), q = s.view.toKayak(m[0], m[1]); d.X = q[0]; d.Z = q[1]; } Object.assign(d, s.view.fit(d.X, d.Z)); }
+    SPREAD.settle(s.view, s.decoys);
   }
   // lay out one of the ready-made shapes, keeping the decoys you already picked
   function setShape(s, shape, n) {
     const set = decoySet(s.hunt), r = mulberry(s.seed ^ 0x77), old = s.decoys;
     s.shape = shape;
-    s.decoys = SPREAD.layout(shape, s.wind, s.scene, n || old.length, r).map((q, i) => ({ X: q.X, Z: q.Z, key: old[i] ? old[i].key : decoyKey(set, i) }));
+    s.decoys = SPREAD.layout(shape, s.wind, s.view, n || old.length, r).map((q, i) => ({ X: q.X, Z: q.Z, key: old[i] ? old[i].key : decoyKey(set, i) }));
   }
   const decoyKey = (set, i) => i % 5 === 2 || i % 5 === 4 ? set.hen[i % set.hen.length] : set.drake[i % set.drake.length]; // two hens to three drakes
   let decoys = [], spread = null, setupNow = null; // spread: how ducks read it (SPREAD.read)
   function buildScene(seed, setup) {
     const r = mulberry(seed);
-    buildBackground(seed); // the 3D marsh for this hunt's sky
     setupNow = setup || makeSetup(G.hunt, seed);
     WIND.x = setupNow.wind.x; WIND.z = setupNow.wind.z; W3.setWind(WIND.x, WIND.z, setupNow.wind.k);
-    spread = SPREAD.read(setupNow.decoys, setupNow.wind, setupNow.scene);
+    spread = SPREAD.read(setupNow.decoys, setupNow.wind, setupNow.view);
+    buildBackground(seed); // the 3D marsh for this hunt's sky, from where the kayak sits
     const intoWind = Math.atan2(-WIND.x, -WIND.z) * 180 / Math.PI; // decoys swing on their anchors and all face into the wind, the way ducks land
     decoys = setupNow.decoys.map(d => ({ X: d.X, Z: d.Z, key: d.key, ph: r() * 6.28, yaw: intoWind + (r() - 0.5) * 50 })); // each swings a little differently
     decoys.push({ X: spread.hole.X, Z: spread.hole.Z, jerk: true, ph: 0 });
@@ -136,7 +152,7 @@
   function flightPlace(sp, r) {
     const F = (G.hunt && G.hunt.flight) || {}, hole = SPREAD.pickHole(spread, r); // the hunt's own flight lines: see CONTRIBUTING.md
     const real = decoys.filter(d => !d.jerk), kin = q => q.id === sp.id || (sp.group !== 'dabbler' && q.group === sp.group);
-    return FLY.makePlace({ wind: [WIND.x, WIND.z], hole: { X: hole.X, Z: hole.Z }, decoys: real, from: F.from || 'sides', climb: F.climb || 24, bend: F.bend || -1, channel: F.channel == null ? 0.5 : F.channel, eye: EYE,
+    return FLY.makePlace({ wind: [WIND.x, WIND.z], hole: { X: hole.X, Z: hole.Z }, decoys: real, from: F.from || 'sides', climb: F.climb || 24, bend: F.bend || -1, channel: F.channel == null ? 0.5 : F.channel, eye: EYE, course: setupNow.view.course, water: setupNow.view.onWater,
       draw: spread.draw, match: real.some(d => kin(decoySp(d.key))), shy: SHY });
   }
 
@@ -275,7 +291,8 @@
     else {
       const vel = [b.vel[0] * 0.55, 1.6, b.vel[2] * 0.55], tf = (vel[1] + Math.sqrt(vel[1] ** 2 + 21 * pos[1])) / 10.5; // seconds until it hits the water
       // bend the fall so it comes down in front of you, where you can see to retrieve it
-      const Z = Math.max(7, pos[2] + vel[2] * tf), xm = 0.7 * Z, X = clamp(pos[0] + vel[0] * tf, -xm, xm);
+      let Z = Math.max(7, pos[2] + vel[2] * tf), X; const xm = 0.7 * Z; X = clamp(pos[0] + vel[0] * tf, -xm, xm);
+      const V = setupNow.view; if (!V.onWater(X, Z) && Math.hypot(X, Z) < 60) { const q = V.fit(X, Z); X = q.X; Z = q.Z; } // and on open water, not behind the cover
       vel[0] = (X - pos[0]) / tf; vel[2] = (Z - pos[2]) / tf;
       G.fallers.push({ b, pos: pos.slice(), vel, spin: (Math.random() - 0.5) * 6, rot: 0, t: 0, yaw0 });
     }
@@ -586,7 +603,7 @@
   function draw3D(t, dt, prog) {
     if (!FL) return;
     const R = FL.R;
-    R.begin(B3.lightFor(skyName, prog));
+    R.begin(B3.lightFor(skyName, prog, (setupNow.map.spots[0].h - setupNow.pose.h) / B3.DEG)); // the sun stays put when the kayak turns
     const items = [];
     for (const d of decoys) if (!d.jerk) items.push({ kind: 'decoy', d, key: d.key, X: d.X, Y: 0, Z: d.Z });
     for (const f of G.floaters) items.push({ kind: 'float', f, b: f.b, key: f.b.key, X: f.X, Y: 0, Z: f.Z });
@@ -736,7 +753,7 @@
     go('ovBrief');
     readyBirds(hunt);
   }
-  function showWind() { $('#briefWind').textContent = `${SPREAD.windText(G.pending.setup.wind)}. ${SPREAD.advice(SPREAD.read(G.pending.setup.decoys, G.pending.setup.wind, G.pending.setup.scene)).head}`; }
+  function showWind() { $('#briefWind').textContent = `${SPREAD.windText(G.pending.setup.wind)}. ${SPREAD.advice(SPREAD.read(G.pending.setup.decoys, G.pending.setup.wind, G.pending.setup.view)).head}`; }
 
   // paint every bird the hunt needs before it starts (they keep painting while you read the rules)
   let readyToken = 0;
@@ -903,7 +920,7 @@
   // ---------- the decoy spread screen: js/core/spread-menu.js ----------
   const spreadMenu = window.SpreadMenu.create({
     kinds: () => Object.keys(D3.SPECIES).filter(k => /^decoy_/.test(k) && !/_sculpt$/.test(k)).map(id => ({ id, sp: decoySp(id + '_drake') })),
-    thumb, shortName, setShape, decoyKey: i => decoyKey(decoySet(G.pending.hunt), i), store,
+    thumb, shortName, setShape, setPose, decoyKey: i => decoyKey(decoySet(G.pending.hunt), i), store,
     done: () => { showWind(); readyBirds(G.pending.hunt); back(); },
   });
 
@@ -927,7 +944,7 @@
   $('#oInvert').addEventListener('click', () => { OPT.invert = !OPT.invert; saveOpts(); renderOpts(); });
   $('#oQuality').addEventListener('click', () => {
     OPT.quality = OPT.quality === 'low' ? 'high' : 'low'; saveOpts(); renderOpts();
-    W3.setQuality(OPT.quality); bgKey = ''; buildScene(7); // rebuild the marsh at the new detail level
+    W3.setQuality(OPT.quality); bgKey = ''; buildScene(7, setupNow); // rebuild the marsh at the new detail level
   });
   $('#oReset').addEventListener('click', () => { store.set('best', {}); toast('Best scores cleared', 'info'); });
 
@@ -939,5 +956,5 @@
   requestAnimationFrame(loop);
 
   // test hooks (harmless in production)
-  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, spread: () => spread, setup: () => setupNow, makeSetup, setShape, readyBirds, brief, startHunt, fire, project, lenPx, callDown, callUp, caller, sfx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
+  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, spread: () => spread, setup: () => setupNow, makeSetup, setShape, setPose, readyBirds, brief, startHunt, fire, project, lenPx, callDown, callUp, caller, sfx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
 })();
