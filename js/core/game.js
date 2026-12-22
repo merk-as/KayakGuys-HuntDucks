@@ -449,7 +449,7 @@
     G.spawnR = mulberry(G.seed ^ 0xabcdef);
     showOnly(null); $('#hud').style.display = 'block'; $('#shells').style.display = 'flex'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'block'; closeCallIt(); updateReloadUI();
     updateShells(); updateHud();
-    sfx.ambience(true); caller.notes = []; G.callT = 0; $('#callBtn .txt').textContent = 'Call';
+    sfx.ambience(true); caller.notes = []; G.callT = 0; G.quietT = 0; $('#callBtn .txt').textContent = 'Call';
     if (!store.get('called', false)) setTimeout(() => { if (G.state === 'play') toast('Hold Call for each quack. Let go to end the note', 'info', 3600); }, 2500);
   }
 
@@ -478,6 +478,7 @@
       for (const b of fl.birds) if (b.alive) { const d = Math.hypot(...b.pos); b.minRange = Math.min(b.minRange, d); near = Math.min(near, d); }
       if (fl.attract || G.state !== 'play') continue;
       if (fg.phase === 'leave' && near > 75 && !fl.judged) { fl.judged = true; flockLeft(fl); }
+      for (const b of fl.birds) b.heads = fg.perk > 0; // heads up when they hear you
       talk(fl, near, dt);
     }
     G.flocks = G.flocks.filter(fl => !fl.flight.done);
@@ -494,18 +495,19 @@
     for (const fl of G.floaters) fl.t += dt;
   }
 
-  // birds talk now and then: the ones circling and the ones on the water most of all
+  // birds talk now and then, one flock at a time, and never over your calling
   function talk(fl, near, dt) {
-    fl.talkT -= dt; if (fl.talkT > 0) return;
-    const live = fl.birds.filter(b => b.alive), ph = fl.flight.phase; fl.talkT = (ph === 'down' ? 1.6 : 2.6) + Math.random() * 4.5;
-    if (!live.length || near > 110) return;
-    sfx.voice(live[Math.floor(Math.random() * live.length)], ph === 'down' ? 'sit' : 'fly');
+    fl.talkT -= dt; if (fl.talkT > 0 || G.t < G.quietT) return;
+    const live = fl.birds.filter(b => b.alive), ph = fl.flight.phase; fl.talkT = 6 + Math.random() * 9;
+    if (near > 80) return;
+    const says = live.filter(b => sfx.talks(b)); if (!says.length) return;
+    sfx.voice(says[Math.floor(Math.random() * says.length)], ph === 'down' ? 'sit' : 'fly'); G.quietT = G.t + 3.5 + Math.random() * 3;
   }
 
   // ---------- the duck call: hold the button for each note ----------
   function callDown() {
     if (G.state !== 'play' || G.bust || caller.on) return;
-    sfx.callOn(caller.press(G.t)); $('#callBtn').classList.add('on');
+    G.quietT = Math.max(G.quietT, G.t + 2); sfx.callOn(caller.press(G.t)); $('#callBtn').classList.add('on');
   }
   function callUp() {
     if (!caller.on) return;
@@ -513,10 +515,9 @@
     if (G.state !== 'play') return;
     store.set('called', true);
     $('#callBtn .txt').textContent = { hail: 'Hail call', greet: 'Greeting', feed: 'Feeding', quack: 'Quack' }[c.what]; G.callT = 1.4;
-    let turned = null, flared = false;
-    for (const fl of G.flocks) { const did = fl.flight.hear(c.what, c.dur); if (did === 'turned') { turned = fl; fl.judged = false; } if (did === 'flared') flared = true; }
-    // don't name them: telling them apart is the game
-    if (turned) toast('They heard you. Here they come', 'good', 1700); else if (flared) toast('Too loud up close. They flared', 'bad', 1700);
+    G.quietT = Math.max(G.quietT, G.t + 1.5);
+    // the birds are the answer: they lean toward you, swing back, or flare. No message says so
+    for (const fl of G.flocks) { const did = fl.flight.hear(c.what, c.dur); if (did === 'turned') fl.judged = false; }
   }
   function updateCall(dt) {
     if (caller.on && caller.held(G.t) >= window.Calling.LONGEST) callUp(); // out of breath
@@ -611,7 +612,7 @@
       } else if (it.kind === 'swim') { // a live duck on the water
         const b = it.b;
         o.yaw = b.psi / B3.DEG; o.pitch = 1.5 * Math.sin(t * 1.5 + b.ph); o.roll = 2 * Math.sin(t * 1.2 + b.ph * 1.3); o.cy += Math.sin(t * 1.5 + b.ph) * 0.5 * DPR;
-        if (B3.swimPose) o.pose = B3.swimPose(t, b.ph, { alert: b.react > 0 ? 1 : 0.35 }); else { o.pose = B3.restPose; o.noWings = true; }
+        if (B3.swimPose) o.pose = B3.swimPose(t, b.ph, { alert: b.react > 0 || b.heads ? 1 : 0.35 }); else { o.pose = B3.restPose; o.noWings = true; }
         o.clipY = B3.SWIM_CLIP == null ? -2.6 : B3.SWIM_CLIP;
         R.drawDuck(it.key, Object.assign({}, o, { refl: { a: 0.55, col: W3.waterAt(p.sx, p.sy + L * 0.08), wob: [0.9 * DPR, 6.283 / (5 * DPR), t * 2.6 + b.ph] } }));
       } else if (it.kind === 'fall') {

@@ -86,6 +86,9 @@
     return x;
   };
   const again = (lo, hi, gapLo, gapHi, one) => (a, out, t) => { let x = 0; for (let i = pick(lo, hi); i > 0; i--) x += one(a, out, t + x) + rnd(gapLo, gapHi); return x; };
+  // the ones you hear in the game. The rest are in VOICES but stay quiet: every species talking at once was too much
+  const TALKERS = ['mallard_hen', 'mallard_drake', 'green_winged_teal_hen', 'green_winged_teal_drake', 'blue_winged_teal_hen', 'blue_winged_teal_drake',
+    'american_wigeon_drake', 'northern_pintail_drake', 'wood_duck_hen', 'wood_duck_drake'];
   const VOICES = {
     mallard_hen: hen('mallard_hen', { len: 0.2 }),
     mallard_drake: again(1, 3, 0.34, 0.5, (a, out, t) => reedNote(a, out, t, REEDS.mallard_drake, rnd(0.16, 0.2), 0.4, rnd(0.96, 1.04))), // the soft, reedy "raeb"
@@ -203,8 +206,9 @@
       load() { const a = ok(); if (!a) return; const t = a.currentTime; for (const [d, f, k] of [[0, 1500, 0.3], [0.07, 2600, 0.22], [0.16, 900, 0.5], [0.175, 3400, 0.25]]) burst(a, master, t + d, 'bandpass', f, 2.5, [[0, k], [0.045, 0]]); },
       blip(good) { const a = ok(); if (!a) return; const t = a.currentTime, o = a.createOscillator(), g = gain(a, 0); o.type = 'triangle'; o.frequency.setValueAtTime(good ? 660 : 220, t); o.frequency.exponentialRampToValueAtTime(good ? 990 : 160, t + 0.12); shape(g.gain, t, [[0, 0.13], [0.16, 0]]); o.connect(g).connect(master); o.start(t); o.stop(t + 0.18); },
       // a duck says something. mood: 'fly', 'sit' or 'alarm'
+      talks(b) { return TALKERS.includes(`${b.id}_${b.sex}`); },
       voice(b, mood) {
-        const v = VOICES[`${b.id}_${b.sex}`]; if (!v) return; // canvasback, redhead and scaup drakes keep quiet
+        const v = VOICES[`${b.id}_${b.sex}`]; if (!v || !this.talks(b)) return;
         const a = ok(); if (a) v(a, spot(a, b.pos[0], b.pos[2], 1.5), a.currentTime + 0.02, mood);
       },
       callOn(n) { const a = ok(); if (!a) return; if (note) note.end(a.currentTime); note = callNote(a, master, a.currentTime, n); },
@@ -234,5 +238,5 @@
       },
     };
   }
-  root.Sounds = { create, VOICES, REEDS, reedNote, callNote, gunshot, splashAt, flushAt };
+  root.Sounds = { create, VOICES, TALKERS, REEDS, reedNote, callNote, gunshot, splashAt, flushAt };
 })(window);
