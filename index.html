@@ -22,7 +22,7 @@
 <link rel="manifest" href="/icons/site.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hunt Ducks">
-<link rel="stylesheet" href="style.css?v=2026122210">
+<link rel="stylesheet" href="style.css?v=2026122220">
 <!-- Google Analytics (same property as kayakguys.com) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-K1RR1RGC3S"></script>
 <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-K1RR1RGC3S');</script>
@@ -73,7 +73,7 @@
       <ul class="rules">
         <li><b>Drag to look around</b> from your kayak blind. Ducks can come from either side.</li>
         <li><b>Tap a duck to shoot.</b> You have 3 shells. Tap <b>Reload</b> to load them one at a time, even between flocks. An empty gun won't reload itself.</li>
-        <li><b>Pick your spot.</b> Before a hunt, tap <b>Kayak and decoys</b> to see it from above. Drag the kayak along the cover and turn it with the yellow knob. The wind stays the same, so a new spot changes where birds come from.</li>
+        <li><b>Pick your spot.</b> Before a hunt, tap <b>Kayak and decoys</b> to see it from above. The numbers are good spots to try, and the dots show everywhere else the kayak can go. Drag it there and turn it with the yellow knob. The wind stays the same, so a new spot changes where birds come from.</li>
         <li><b>Set your decoys.</b> Drag them where you want them. Ducks land into the wind, in open water beside the decoys. Leave them a hole about 20 yards out. If they come in too close to you, they may flare. Or skip all this and hunt the spot and spread that are already set.</li>
         <li><b>Call them in.</b> Hold <b>Call</b> for each quack and let go to end the note (space bar on a computer). For ducks far off or going by, blow a hail call: start with a long note and make each one shorter, about 5 in all. Once they're circling close, stick to short, soft quacks. Loud calls up close will flare them.</li>
         <li><b>Read the bag limit.</b> Each hunt has its own game limits. Shooting a closed species, a hen over the limit, or past your bag is a violation, and a violation ends your hunt with a score of 0.</li>
@@ -140,6 +140,7 @@
       <div class="tools">
         <div id="sRead"><b id="sHead"></b> <span id="sTip"></span></div>
         <div class="srow forK"><button class="ghost" id="sLeft">Turn left</button><button class="ghost" id="sRight">Turn right</button></div>
+        <div class="forK" id="sHint">Try a good spot, or drag the kayak to any dot:</div>
         <div class="chips forK" id="sSpots"></div>
         <button class="forK" id="sNext">Next: decoys</button>
         <div class="chips" id="sShapes"></div>
@@ -202,31 +203,31 @@
 <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
 <!-- data: species, look-alikes, field guide pictures -->
 <!-- ?v= makes phones load fresh code after an update: change it (same value everywhere) whenever js/ or style.css changes. -->
-<script defer src="js/data/species.js?v=2026122210"></script>
-<script defer src="js/data/confusion.js?v=2026122210"></script>
-<script defer src="js/data/thumbs.js?v=2026122210"></script>
-<script defer src="js/data/articles.js?v=2026122210"></script>
+<script defer src="js/data/species.js?v=2026122220"></script>
+<script defer src="js/data/confusion.js?v=2026122220"></script>
+<script defer src="js/data/thumbs.js?v=2026122220"></script>
+<script defer src="js/data/articles.js?v=2026122220"></script>
 <!-- hunts: one file each, listed in menu order -->
-<script defer src="js/hunts/september-teal.js?v=2026122210"></script>
-<script defer src="js/hunts/opening-morning.js?v=2026122210"></script>
-<script defer src="js/hunts/big-water.js?v=2026122210"></script>
-<script defer src="js/hunts/river-slough.js?v=2026122210"></script>
-<script defer src="js/hunts/flooded-field.js?v=2026122210"></script>
-<script defer src="js/hunts/ice-edge.js?v=2026122210"></script>
+<script defer src="js/hunts/september-teal.js?v=2026122220"></script>
+<script defer src="js/hunts/opening-morning.js?v=2026122220"></script>
+<script defer src="js/hunts/big-water.js?v=2026122220"></script>
+<script defer src="js/hunts/river-slough.js?v=2026122220"></script>
+<script defer src="js/hunts/flooded-field.js?v=2026122220"></script>
+<script defer src="js/hunts/ice-edge.js?v=2026122220"></script>
 <!-- core: duck models and the game itself -->
-<script defer src="js/core/d3engine.js?v=2026122210"></script>
-<script defer src="js/core/d3renderer.js?v=2026122210"></script>
-<script defer src="js/core/birds3d.js?v=2026122210"></script>
+<script defer src="js/core/d3engine.js?v=2026122220"></script>
+<script defer src="js/core/d3renderer.js?v=2026122220"></script>
+<script defer src="js/core/birds3d.js?v=2026122220"></script>
 <!-- world: the 3D marsh -->
-<script type="module" src="js/world/world3d.js?v=2026122210"></script>
+<script type="module" src="js/world/world3d.js?v=2026122220"></script>
 <!-- the decoy spread, flight, the duck call and sound -->
-<script defer src="js/core/marsh-map.js?v=2026122210"></script>
-<script defer src="js/core/marsh-paint.js?v=2026122210"></script>
-<script defer src="js/core/spread.js?v=2026122210"></script>
-<script defer src="js/core/spread-menu.js?v=2026122210"></script>
-<script defer src="js/core/flight.js?v=2026122210"></script>
-<script defer src="js/core/calling.js?v=2026122210"></script>
-<script defer src="js/core/sounds.js?v=2026122210"></script>
-<script defer src="js/core/game.js?v=2026122210"></script>
+<script defer src="js/core/marsh-map.js?v=2026122220"></script>
+<script defer src="js/core/marsh-paint.js?v=2026122220"></script>
+<script defer src="js/core/spread.js?v=2026122220"></script>
+<script defer src="js/core/spread-menu.js?v=2026122220"></script>
+<script defer src="js/core/flight.js?v=2026122220"></script>
+<script defer src="js/core/calling.js?v=2026122220"></script>
+<script defer src="js/core/sounds.js?v=2026122220"></script>
+<script defer src="js/core/game.js?v=2026122220"></script>
 </body>
 </html>

@@ -651,10 +651,11 @@
   }
 
   let last = performance.now();
+  const mapEl = $('#ovSpread');
   function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (G.state !== 'paused') update(dt);
-    render(G.state === 'paused' ? 0 : dt);
+    if (!mapEl.classList.contains('show')) render(G.state === 'paused' ? 0 : dt); // the map screen covers the whole marsh, so let the phone rest
     if (gd.active) drawGuideDetail(now / 1000);
     requestAnimationFrame(loop);
   }

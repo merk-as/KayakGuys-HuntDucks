@@ -12,8 +12,8 @@
  * Z straight ahead from the blind. three.js looks down -z, so game Z maps to three -z.
  */
 import * as THREE from 'three';
-import { buildCornField } from './corn.js?v=2026122210';
-import { buildRiver, willowCard } from './river.js?v=2026122210';
+import { buildCornField } from './corn.js?v=2026122220';
+import { buildRiver, willowCard } from './river.js?v=2026122220';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;

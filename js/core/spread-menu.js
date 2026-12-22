@@ -21,23 +21,29 @@
     const px = (X) => cx + X * K, py = (Z) => H - (Z - Z0) * K;
 
     function size() {
-      const b = cv.getBoundingClientRect(); if (!b.width || !b.height) return;
-      dpr = Math.min(2, root.devicePixelRatio || 1); W = b.width; H = b.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      const b = cv.getBoundingClientRect(), r = Math.min(2, root.devicePixelRatio || 1); if (!b.width || !b.height) return;
+      if (ground && b.width === W && b.height === H && r === dpr) return;
+      dpr = r; W = b.width; H = b.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       K = H / (Z1 - Z0); cx = W / 2; k2 = Math.min(W, H * 1.25) / st.map.across; ground = null;
+      if (R) draw(root.performance.now() / 1000); // a new size wipes the canvas, so fill it before it can show blank
     }
     // the whole map: north up, k2 pixels to the yard
     let k2 = 1; const mx = (x) => W / 2 + x * k2, my = (y) => H / 2 - y * k2;
 
     // ---------- the map ----------
     // water, cover, yardage rings and the kayak don't move, so they are drawn once
-    const over = {}; // the whole map, kept between visits
+    let over = { id: '' }; // the last whole map, kept between visits (only one: phones run out of canvas memory)
     function paintGround() {
       ground = document.createElement('canvas'); ground.width = cv.width; ground.height = cv.height;
       const c = ground.getContext('2d'), q = Math.min(dpr, 1.5), soft = document.createElement('canvas'); soft.width = Math.round(W * q); soft.height = Math.round(H * q);
       if (mode === 'kayak') {
-        const id = `${st.map.id} ${cv.width} ${cv.height}`; if (over[id]) { ground = over[id]; return; }
+        const id = `${st.map.id} ${cv.width} ${cv.height}`; if (over.id === id) { ground = over.ground; return; }
         root.MarshPaint.paint(soft, st.map, { x: 0, y: 0, h: 0, k: k2 * q });
-        c.drawImage(soft, 0, 0, cv.width, cv.height); over[id] = ground; return;
+        c.drawImage(soft, 0, 0, cv.width, cv.height); c.scale(dpr, dpr);
+        // everywhere the kayak can go
+        c.fillStyle = 'rgba(255,226,140,0.9)'; c.strokeStyle = 'rgba(15,23,28,0.45)'; c.lineWidth = 1; const put = [];
+        for (const s of st.map.seats) { const x = mx(s.x), y = my(s.y); if (put.some((q) => Math.hypot(q[0] - x, q[1] - y) < 8)) continue; put.push([x, y]); c.beginPath(); c.arc(x, y, 1.9, 0, 7); c.stroke(); c.fill(); }
+        over = { id, ground }; return;
       }
       root.MarshPaint.paint(soft, st.map, { x: st.pose.x, y: st.pose.y, h: st.pose.h, k: K * q, px: cx * q, py: py(0) * q });
       c.drawImage(soft, 0, 0, cv.width, cv.height); c.scale(dpr, dpr);
@@ -93,6 +99,8 @@
       g.save(); g.translate(26, 24); g.rotate(Math.atan2(sx, -sy)); g.fillStyle = '#ffcf4a'; g.beginPath(); g.moveTo(0, -10); g.lineTo(6, 3); g.lineTo(1.6, 1.5); g.lineTo(1.6, 10); g.lineTo(-1.6, 10); g.lineTo(-1.6, 1.5); g.lineTo(-6, 3); g.closePath(); g.fill(); g.restore();
       g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(label, 44, 24.5);
     }
+    // the named spot the kayak is at, or -1 for a spot of your own
+    const near = (s) => Math.hypot(s.x - st.pose.x, s.y - st.pose.y) < 6, named = () => st.map.spots.findIndex(near), spotName = () => (named() < 0 ? 'Your own spot' : st.map.spots[named()].name);
     // the knob you drag to turn the kayak
     const REACH = 66, knob = () => [mx(st.pose.x) + Math.sin(st.pose.h) * REACH, my(st.pose.y) - Math.cos(st.pose.h) * REACH];
 
@@ -106,12 +114,15 @@
       for (const d of st.decoys) { const q = st.view.toMap(d.X, d.Z); g.fillStyle = '#fff'; g.strokeStyle = 'rgba(15,23,28,0.8)'; g.lineWidth = 1; g.beginPath(); g.arc(mx(q[0]), my(q[1]), 2, 0, 7); g.stroke(); g.fill(); }
       // good spots to try
       g.font = "700 13px KGText, system-ui, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
-      st.map.spots.forEach((s, i) => { if (Math.hypot(s.x - st.pose.x, s.y - st.pose.y) < 6) return; g.beginPath(); g.arc(mx(s.x), my(s.y), 12, 0, 7); g.fillStyle = 'rgba(15,23,28,0.78)'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke(); g.fillStyle = '#fff'; g.fillText(String(i + 1), mx(s.x), my(s.y) + 0.5); });
+      st.map.spots.forEach((s, i) => { if (near(s)) return; g.beginPath(); g.arc(mx(s.x), my(s.y), 12, 0, 7); g.fillStyle = 'rgba(15,23,28,0.78)'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke(); g.fillStyle = '#fff'; g.fillText(String(i + 1), mx(s.x), my(s.y) + 0.5); });
       const [ux, uy] = knob(), hot = drag && drag.turn; g.strokeStyle = '#ffcf4a'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x, y); g.lineTo(ux, uy); g.stroke();
       g.beginPath(); g.arc(x, y, 20 + (drag && !hot ? 6 : 0), 0, 7); g.fillStyle = 'rgba(255,255,255,0.3)'; g.fill();
       boat(g, x, y, h, 6);
       g.beginPath(); g.arc(ux, uy, hot ? 17 : 14, 0, 7); g.fillStyle = '#ffcf4a'; g.fill(); g.strokeStyle = 'rgba(15,23,28,0.7)'; g.lineWidth = 1.5; g.stroke();
       g.save(); g.translate(ux, uy); g.rotate(h); g.strokeStyle = '#23271a'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(-3, -5); g.lineTo(-8, 0); g.lineTo(-3, 5); g.moveTo(3, -5); g.lineTo(8, 0); g.lineTo(3, 5); g.stroke(); g.restore();
+      // what this spot is called, on the side of the kayak away from the knob
+      const name = spotName(); g.textAlign = 'center'; const nw = g.measureText(name).width / 2 + 8, lx = clamp(x, nw + 6, W - nw - 6), ly = Math.cos(h) >= 0 ? Math.min(y + 36, H - 16) : Math.max(y - 36, 64);
+      g.fillStyle = '#ffcf4a'; g.beginPath(); g.roundRect(lx - nw, ly - 11, nw * 2, 22, 8); g.fill(); g.fillStyle = '#23271a'; g.fillText(name, lx, ly + 0.5);
       windLabel(wx, -wy);
       // north, and how far 50 yards is
       g.fillStyle = 'rgba(15,23,28,0.72)'; g.beginPath(); g.roundRect(W - 42, 8, 34, 42, 10); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(W - 25, 13); g.lineTo(W - 19, 27); g.lineTo(W - 25, 23.5); g.lineTo(W - 31, 27); g.closePath(); g.fill(); g.textAlign = 'center'; g.fillText('N', W - 25, 39);
@@ -148,7 +159,7 @@
       const [x, y] = spot(e);
       if (mode === 'kayak') {
         const [ux, uy] = knob(), a = Math.hypot(ux - x, uy - y), b = Math.hypot(mx(st.pose.x) - x, my(st.pose.y) - y); let pin = null;
-        for (const s of st.map.spots) if (Math.hypot(mx(s.x) - x, my(s.y) - y) < 22 && Math.hypot(s.x - st.pose.x, s.y - st.pose.y) >= 6) pin = s;
+        for (const s of st.map.spots) if (Math.hypot(mx(s.x) - x, my(s.y) - y) < 22 && !near(s)) pin = s;
         if (a < 32 && a <= b) drag = { turn: true, id: e.pointerId };
         else if (pin && b > 26) { moveTo(pin); return; }
         else { drag = { boat: true, id: e.pointerId, dx: b < 34 ? mx(st.pose.x) - x : 0, dy: b < 34 ? my(st.pose.y) - y : 0 }; if (b >= 34) slide(x, y); } // tap anywhere to go there
@@ -214,29 +225,33 @@
     function reread() {
       R = S.read(st.decoys, st.wind, st.view); const a = S.advice(R);
       if (mode === 'kayak') {
-        const at = st.map.spots.findIndex((s) => Math.hypot(s.x - st.pose.x, s.y - st.pose.y) < 1);
-        $('#sHead').textContent = `Facing ${MM.compass(st.pose.h)}, ${S.windText(st.wind).toLowerCase()}.`; $('#sTip').textContent = a.head; $('#sRead').className = 't-' + a.tone;
+        const at = named();
+        $('#sHead').textContent = `${spotName()}, facing ${MM.compass(st.pose.h)}, ${S.windText(st.wind).toLowerCase()}.`; $('#sTip').textContent = a.head; $('#sRead').className = 't-' + a.tone;
         [...$('#sSpots').children].forEach((b, i) => b.classList.toggle('on', i === at)); return;
       }
       $('#sRead').className = 't-' + a.tone; $('#sHead').textContent = a.head; $('#sTip').textContent = a.tip;
       for (const b of $('#sShapes').children) b.classList.toggle('on', b.dataset.k === st.shape);
     }
+    const kindB = {};
     function tools() {
       const box = $('#sShapes'); box.innerHTML = '';
       for (const k in S.SHAPES) button(box, S.SHAPES[k].name, 'ghost', () => { env.setShape(st, k); sel = null; tools(); }).dataset.k = k;
       if (mine()) button(box, 'My last', 'ghost', () => { useMine(); sel = null; tools(); }).dataset.k = 'own';
       $('#sCount').textContent = st.decoys.length; $('#sLess').disabled = st.decoys.length <= S.MIN; $('#sMore').disabled = st.decoys.length >= S.MAX;
       $('#sWho').textContent = sel ? 'Change this decoy:' : 'Change all of them, or tap one:';
-      const kb = $('#sKinds'), keep = kb.scrollLeft; kb.innerHTML = '';
+      const kb = $('#sKinds'), keep = kb.scrollLeft, row = [];
       const has = (id) => (sel ? [sel] : st.decoys).some((d) => d.key.replace(/_(drake|hen)$/, '') === id);
       const rank = (k) => (has(k.id) ? 1000 : 0) + ((st.hunt && st.hunt.mix[k.sp.id]) || 0);
       for (const k of env.kinds().sort((a, b) => rank(b) - rank(a))) // what's out already comes first, then what's flying here
         for (const sex of sel ? ['drake', 'hen'] : ['drake']) {
-        const b = button(kb, `${env.thumb(`${k.sp.id}_${sex}`)}${env.shortName(k.sp.name)}${sel ? ` ${sex}` : ''}`, (sel ? sel.key === `${k.id}_${sex}` : has(k.id)) ? 'on' : '', () => {
+        // each button is made once and kept, so its picture doesn't blink
+        const id = `${k.id}_${sex}${sel ? ' one' : ''}`, b = kindB[id] || (kindB[id] = button(kb, `${env.thumb(`${k.sp.id}_${sex}`)}${env.shortName(k.sp.name)}${sel ? ` ${sex}` : ''}`, '', () => {
           if (sel) sel.key = `${k.id}_${sex}`; else for (const d of st.decoys) d.key = k.id + d.key.match(/_(drake|hen)$/)[0];
           tools();
-        }); b.type = 'button';
+        }));
+        b.type = 'button'; b.classList.toggle('on', sel ? sel.key === `${k.id}_${sex}` : has(k.id)); row.push(b);
       }
+      if (row.length !== kb.children.length || row.some((b, i) => kb.children[i] !== b)) kb.replaceChildren(...row);
       kb.scrollLeft = keepAt === sel ? keep : 0; keepAt = sel; reread();
     }
     $('#sLess').addEventListener('click', () => { if (st.decoys.length <= S.MIN) return; const i = sel ? st.decoys.indexOf(sel) : st.decoys.length - 1; st.decoys.splice(i, 1); sel = null; st.shape = 'own'; save(); tools(); });
