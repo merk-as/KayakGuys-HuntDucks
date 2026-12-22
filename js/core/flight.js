@@ -17,6 +17,7 @@
   const DEG = Math.PI / 180, GRAV = 10.7; // gravity in yd/s^2
 
   const GONE = 230;      // yards out where a leaving bird is lost in the haze
+  const SEE = 19;        // yards at which a duck can pick you out in the hide
   const ACCEL = 3.5, BRAKE = 4.5, CLIMB = 4.5, SINK = 5;
 
   // how much each bird cares about a mallard call, and how it likes to come in
@@ -40,7 +41,9 @@
   //  The place: wind, landing hole, and how high birds have to stay
   // ---------------------------------------------------------------------
   /* env: { wind: [x, z] the way the wind blows, hole: { X, Z }, decoys: [{X, Z}], from: 'sides' | 'ahead',
-   *        climb, bend, channel, eye } */
+   *        climb, bend, channel, eye,
+   *        draw: how much they like the spread, 0..1 (js/core/spread.js; a good one is about 0.85),
+   *        match: true when there are decoys of their own kind out, shy: how jumpy they are close to the blind } */
   function makePlace(env) {
     const L = Math.hypot(env.wind[0], env.wind[1]) || 1;
     const P = Object.assign({ from: 'sides', climb: 24, bend: -1, channel: 0.5, eye: 1.3, decoys: [] }, env);
@@ -145,7 +148,8 @@
     this.twist = o.sp.flight.style === 'erratic' ? 1 : o.sp.flight.style === 'graceful' ? 0.45 : 0.25; // how much they jink about
     this.maxBank = (teal ? 60 : o.sp.group === 'wood' ? 55 : 48) * DEG;
     this.interest = { work: 0.5, buzz: 0.35, pass: 0.15, high: 0.05 }[o.kind] + o.r() * 0.1;
-    this.landK = this.hab.land; this.spooked = false; this.called = 0; this.heard = 0; this.keen = lerp(0.25, 1, o.r()); // some ducks have heard it all before
+    if (P.draw != null) this.interest += (P.draw - 0.85) * 0.45 + (P.match ? 0.06 : 0); // what they think of the decoys
+    this.landK = this.hab.land * (P.draw == null ? 1 : lerp(0.25, 1.13, P.draw)); this.spooked = false; this.called = 0; this.heard = 0; this.keen = lerp(0.25, 1, o.r()); // some ducks have heard it all before
     this.phase = 'in';
     this.sitT = 0; this.upT = 0;
     this.R = this.firstRoute(o.side);
@@ -333,7 +337,7 @@
     for (; n > 0; n--) this.step(h);
   };
   Flight.prototype.step = function (dt) {
-    this.t += dt;
+    const P = this.P; this.t += dt;
     const live = this.birds.filter((b) => b.alive);
     if (live.some((b) => b.act === 'fly')) this.lead(dt);
     for (const b of live) {
@@ -342,6 +346,7 @@
         if (b.react > 0) { b.react -= dt; if (b.react <= 0) { b.act = 'flare'; b.flareT = 0; b.psi = Math.atan2(b.vel[0], b.vel[2]); b.v = Math.hypot(b.vel[0], b.vel[2]); b.away = this.wayOut(b); } }
       } else this.solo(b, dt);
     }
+    if (P.shy && !this.spooked) this.watch(live, dt);
     if (this.phase === 'landing' && live.length && live.every((b) => b.act === 'sit')) { this.phase = 'down'; this.sitT = 7 + this.r() * 8; }
     if (this.phase === 'down') { this.sitT -= dt; if (this.sitT <= 0) this.getUp(0.9); }
     if (!live.length || live.every((b) => Math.hypot(b.pos[0], b.pos[2]) > GONE - 10 && b.pos[0] * b.vel[0] + b.pos[2] * b.vel[2] > 0) || this.t > 150) this.done = true;
@@ -349,6 +354,21 @@
   Flight.prototype.getUp = function (spread) { this.phase = 'leave'; for (const b of this.birds) if (b.alive && b.act === 'sit' && !(b.react > 0)) b.react = 0.05 + this.r() * spread; };
 
   // ---------- what the hunter does ----------
+  // birds close to the blind may pick you out: the closer they are and the longer they stay, the likelier
+  Flight.prototype.watch = function (live, dt) {
+    let near = 0;
+    for (const b of live) if (!(b.react > 0) && (b.act === 'fly' || b.act === 'land' || b.act === 'sit')) {
+      const d = Math.hypot(b.pos[0], b.pos[1] - this.P.eye, b.pos[2]); if (d < SEE) near = Math.max(near, Math.pow(1 - d / SEE, 1.5) * (b.act === 'sit' ? 0.4 : 1));
+    }
+    if (near && this.r() < near * this.P.shy * dt) { this.spook(); this.on('spook', {}); }
+  };
+  // everybody out: whoever is closest reacts first and the rest go with them
+  Flight.prototype.spook = function () {
+    this.spooked = true; this.interest = 0; this.phase = 'leave';
+    for (const b of this.birds) if (b.alive && !(b.react > 0)) {
+      if (b.act === 'land') { b.act = 'flare'; b.flareT = 0; b.away = this.wayOut(b); b.landK = 0; } else if (b.act === 'fly' || b.act === 'sit') b.react = 0.1 + this.r() * 0.4;
+    }
+  };
   // a shot: birds close by flare every which way, birds farther off lose interest
   Flight.prototype.shot = function (scared) {
     const d = this.range(); this.spooked = true; this.interest = 0;

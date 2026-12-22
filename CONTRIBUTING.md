@@ -36,7 +36,7 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `rules.limits` | Optional. Per-species limits, for example `mallard: { max: 4, hen: 2 }`. `max: 0` means closed. |
 | `text` | The rules as shown on the briefing screen. |
 | `tip` | One ID tip for this hunt. |
-| `decoys` | Decoy models for the spread, for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. |
+| `decoys` | Decoy models for the starting spread (players can swap and move them; the layout comes from the wind, see `js/core/spread.js`), for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. |
 
 Optional: to give a new hunt its own Facebook/link preview when players share their score, add it to `HUNTS` in `functions/share.js` and put a 1200x630 picture in `images/share/`. Without that it shares with the general picture. `node tools/check.mjs` reminds you.
 
