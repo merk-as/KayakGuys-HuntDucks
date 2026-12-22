@@ -22,6 +22,7 @@ js/data/            species (colors, field marks, flight), look-alike pairs, fie
 js/core/            the game itself (rules, scoring, shooting, retrieving) and the duck engine
 js/vendor/          three.js
 tools/check.mjs     checks everything; run it before every pull request
+tools/flight-sim.mjs  flies flocks without a browser, for tuning how the ducks behave
 images/ icons/ fonts/
 ```
 
