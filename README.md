@@ -24,6 +24,7 @@ js/core/            the game itself (rules, scoring, shooting, retrieving), the 
 js/vendor/          three.js
 tools/spread-sim.mjs  flies seeded hunts over different spreads, to tune how ducks react
 tools/check.mjs     checks everything; run it before every pull request
+tools/flight-sim.mjs  flies flocks without a browser, for tuning how the ducks behave
 images/ icons/ fonts/
 ```
 

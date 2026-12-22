@@ -51,6 +51,13 @@ by the duck engine. The game talks to the scene through a few functions (`build`
 `project`, `look`, `resize`, `hazeAt`, `waterAt`), and those need to keep working the same way.
 Units are yards; the game's Z (straight ahead) is three.js `-z`.
 
+How the birds behave is in `js/core/flight.js`: the routes flocks fly, how they circle, land and flare, how they take to calling, and each species' habits (`HABITS`). `node tools/flight-sim.mjs` flies flocks without a browser and prints how close they come and how often they land. The duck call button is read in `js/core/calling.js`.
+
+Every sound is made in code in `js/core/sounds.js`; there are no recordings in the game. Each duck's voice is a function in `VOICES`, tuned to the pitch, length and rhythm of real birds. If you would rather add a recording, it needs a license that allows sharing it in an open source project, including commercial use.
+
+The ducks' poses (flying, landing, sitting, jumping) are in `js/core/birds3d.js` and `D3.pose` in `js/core/d3renderer.js`.
+If a phone can't keep up, the scene lowers its own resolution (`watchSpeed` in `world3d.js`).
+
 Keep it running smoothly on a mid-range phone. Use the Options screen's **Graphics: Low** setting to test the
 lighter version too.
 
