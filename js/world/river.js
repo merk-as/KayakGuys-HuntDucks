@@ -69,7 +69,7 @@ export function riverShape(V) {
 // ---------------------------------------------------------------------
 //  Painted textures
 // ---------------------------------------------------------------------
-function canvasTex(w, h, paint, repeat = true) {
+export function canvasTex(w, h, paint, repeat = true) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   paint(cv.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
@@ -178,6 +178,9 @@ const TREES = {
   // hackberry / elm in the understory: smaller, twiggier, darker
   small: { trunk: 0.28, w: 0.05, depth: 9, fork: [2, 3, 0.4], prune: 0.08, spread: [0.45, 0.8], shrink: [0.64, 0.8], wk: [0.58, 0.7], up: 0.03, out: 0.015, jag: 0.42,
     bark: [[66, 62, 58], [98, 92, 86], [128, 122, 116]], twigCol: [92, 80, 74] },
+  // pin oak and its kind in bottomland timber: a long straight trunk, then a narrow crown of many limbs
+  oak: { trunk: 0.62, w: 0.036, depth: 9, fork: [2, 3, 0.45], prune: 0.05, spread: [0.4, 0.8], shrink: [0.5, 0.86], wk: [0.55, 0.7], up: 0.05, out: 0.004, jag: 0.26, straight: true,
+    bark: [[62, 56, 50], [104, 97, 88], [140, 134, 124]], twigCol: [98, 86, 78] },
   // rough-leaf dogwood / buckbrush thicket: many thin red-brown stems from the ground
   brush: { trunk: 0.0, stems: 11, w: 0.018, depth: 6, fork: [2, 2, 0.4], prune: 0.05, spread: [0.25, 0.45], shrink: [0.7, 0.85], wk: [0.6, 0.75], up: 0.06, out: 0.01, jag: 0.3,
     bark: [[86, 50, 40], [118, 72, 56], [140, 96, 74]], twigCol: [112, 68, 52] },
@@ -188,7 +191,7 @@ export function paintTree(g, W, Hh, R, kind, leafAmt) {
     const steps = Math.max(2, Math.round(len * 26));
     let cx = x, cy = y;
     for (let s = 0; s < steps; s++) {
-      a += (R() - 0.5) * T.jag;                        // crooked
+      a += (R() - 0.5) * T.jag * (T.straight && d === T.depth ? 0.12 : 1); // crooked
       a -= a * T.up * (d / T.depth) * 2;               // thick limbs turn upward
       a += Math.sign(a) * T.out;                       // outer ones reach out
       if (T.droop && d < 3) a += Math.sign(a) * T.droop; // and willow tips sag

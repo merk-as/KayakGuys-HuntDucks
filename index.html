@@ -22,7 +22,7 @@
 <link rel="manifest" href="/icons/site.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hunt Ducks">
-<link rel="stylesheet" href="style.css?v=2026122220">
+<link rel="stylesheet" href="style.css?v=2026122301">
 <!-- Google Analytics (same property as kayakguys.com) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-K1RR1RGC3S"></script>
 <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-K1RR1RGC3S');</script>
@@ -81,6 +81,7 @@
         <li><b>Some ducks sit down.</b> Ducks may circle behind you, land in the decoys and swim around. You can shoot them on the water, but the clean shot bonus is only for birds on the wing. One shot will flare the rest.</li>
         <li><b>Mind the range.</b> Every shot shows the yardage. Past about 40 yards is skybusting: you cripple birds and lose points.</li>
         <li><b>Retrieve your birds.</b> Hold the button for the bird you dropped, first down first. Pick the right one for a bonus. You can't reload while birds are on the water.</li>
+        <li><b>Earn a dog and new hunts.</b> Your best score on any hunt unlocks more. At 500, Mac the retriever comes along: tap the right bird and he fetches it, and you can reload while he swims. Higher scores open new hunts.</li>
         <li><b>Watch the wings.</b> When ducks bank over the decoys they flash the speculum and forewing patches. That's your best ID moment.</li>
       </ul>
     </div>
@@ -171,6 +172,7 @@
       <div id="endBonuses"></div>
       <div class="grid-emoji" id="endGrid"></div>
     </div>
+    <div class="card" id="endUnlock" style="display:none"></div>
     <div class="stack"><button id="bShare">Share your hunt</button><a class="btn ghost" id="bFacebook" href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fhuntducks.kayakguys.com%2F" target="_blank" rel="noopener">Post to Facebook</a><div class="grid2"><button class="ghost" id="bAgain">Hunt again</button><button class="ghost" id="bHome">Menu</button></div></div>
     <div class="card" id="endBlind"><h3 class="head">From the blind</h3>
       <p><b id="fbHead">Real gear. Real hunts.</b><br><span id="fbBlurb">We hunt public water out of kayaks in Kansas.</span></p>
@@ -203,31 +205,38 @@
 <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
 <!-- data: species, look-alikes, field guide pictures -->
 <!-- ?v= makes phones load fresh code after an update: change it (same value everywhere) whenever js/ or style.css changes. -->
-<script defer src="js/data/species.js?v=2026122220"></script>
-<script defer src="js/data/confusion.js?v=2026122220"></script>
-<script defer src="js/data/thumbs.js?v=2026122220"></script>
-<script defer src="js/data/articles.js?v=2026122220"></script>
+<script defer src="js/data/species.js?v=2026122301"></script>
+<script defer src="js/data/confusion.js?v=2026122301"></script>
+<script defer src="js/data/thumbs.js?v=2026122301"></script>
+<script defer src="js/data/articles.js?v=2026122301"></script>
 <!-- hunts: one file each, listed in menu order -->
-<script defer src="js/hunts/september-teal.js?v=2026122220"></script>
-<script defer src="js/hunts/opening-morning.js?v=2026122220"></script>
-<script defer src="js/hunts/big-water.js?v=2026122220"></script>
-<script defer src="js/hunts/river-slough.js?v=2026122220"></script>
-<script defer src="js/hunts/flooded-field.js?v=2026122220"></script>
-<script defer src="js/hunts/ice-edge.js?v=2026122220"></script>
+<script defer src="js/hunts/september-teal.js?v=2026122301"></script>
+<script defer src="js/hunts/opening-morning.js?v=2026122301"></script>
+<script defer src="js/hunts/big-water.js?v=2026122301"></script>
+<script defer src="js/hunts/river-slough.js?v=2026122301"></script>
+<script defer src="js/hunts/flooded-field.js?v=2026122301"></script>
+<script defer src="js/hunts/ice-edge.js?v=2026122301"></script>
+<!-- these three unlock with a best score -->
+<script defer src="js/hunts/flooded-timber.js?v=2026122301"></script>
+<script defer src="js/hunts/socked-in.js?v=2026122301"></script>
+<script defer src="js/hunts/shooting-light.js?v=2026122301"></script>
 <!-- core: duck models and the game itself -->
-<script defer src="js/core/d3engine.js?v=2026122220"></script>
-<script defer src="js/core/d3renderer.js?v=2026122220"></script>
-<script defer src="js/core/birds3d.js?v=2026122220"></script>
+<script defer src="js/core/d3engine.js?v=2026122301"></script>
+<script defer src="js/core/d3renderer.js?v=2026122301"></script>
+<script defer src="js/core/birds3d.js?v=2026122301"></script>
 <!-- world: the 3D marsh -->
-<script type="module" src="js/world/world3d.js?v=2026122220"></script>
+<script type="module" src="js/world/world3d.js?v=2026122301"></script>
 <!-- the decoy spread, flight, the duck call and sound -->
-<script defer src="js/core/marsh-map.js?v=2026122220"></script>
-<script defer src="js/core/marsh-paint.js?v=2026122220"></script>
-<script defer src="js/core/spread.js?v=2026122220"></script>
-<script defer src="js/core/spread-menu.js?v=2026122220"></script>
-<script defer src="js/core/flight.js?v=2026122220"></script>
-<script defer src="js/core/calling.js?v=2026122220"></script>
-<script defer src="js/core/sounds.js?v=2026122220"></script>
-<script defer src="js/core/game.js?v=2026122220"></script>
+<script defer src="js/core/marsh-map.js?v=2026122301"></script>
+<script defer src="js/core/marsh-paint.js?v=2026122301"></script>
+<script defer src="js/core/spread.js?v=2026122301"></script>
+<script defer src="js/core/spread-menu.js?v=2026122301"></script>
+<script defer src="js/core/flight.js?v=2026122301"></script>
+<script defer src="js/core/calling.js?v=2026122301"></script>
+<script defer src="js/core/sounds.js?v=2026122301"></script>
+<!-- Mac the retriever, and what a best score unlocks -->
+<script defer src="js/core/dog.js?v=2026122301"></script>
+<script defer src="js/core/unlocks.js?v=2026122301"></script>
+<script defer src="js/core/game.js?v=2026122301"></script>
 </body>
 </html>

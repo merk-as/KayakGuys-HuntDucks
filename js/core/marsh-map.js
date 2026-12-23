@@ -149,6 +149,14 @@
     };
     const w = grid(rawWater), op = ice && open.length ? grid(rawOpen) : null;
     const M = { id, spec, scene, across, seed, river, ice, water: w, open: op, usable: op ? (x, y) => Math.min(w(x, y), op(x, y)) : w, noise: [n1, n2, n3], rows: (spec.rows || 0) * DEG };
+    if (scene.timber) { // flooded timber: the trees standing in the water round the hole, one to a square of a loose grid
+      const C = M.TREE = 6.6, kept = new Map(), rnd = (i, j, k) => { let h = Math.imul(i + 700, 374761393) + Math.imul(j + 900, 668265263) + Math.imul(k + seed, 2147483647) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); h ^= h >>> 16; h = Math.imul(h, 2246822519); return ((h ^ h >>> 13) >>> 0) / 4294967296; };
+      M.tree = (i, j) => {
+        const id = i * 4096 + j; if (kept.has(id)) return kept.get(id);
+        const x = (i + 0.1 + rnd(i, j, 1) * 0.8) * C, y = (j + 0.1 + rnd(i, j, 2) * 0.8) * C, k = rnd(i, j, 3);
+        const t = M.water(x, y) > -1.2 || rnd(i, j, 4) > 0.86 ? null : { x, y, k, h: 20 + 9 * k }; kept.set(id, t); return t;
+      };
+    }
     const lines = {};
     M.contour = (level) => lines[level] || (lines[level] = contour(w.a, G, cell, S, level));
     M.seats = findSeats(M);

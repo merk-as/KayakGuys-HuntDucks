@@ -38,7 +38,11 @@
 
   // ---------- hunts ----------
   // hunts live in js/hunts/ (one file each, loaded by index.html in menu order)
+  // unlocks: js/core/unlocks.js. ?unlock=all opens everything for testing, but not on the live site
   const HUNTS = (window.KG_HUNTS || []).map(h => { h.mix = Object.fromEntries(Object.entries(h.mix).filter(([k]) => SP[k])); return h; });
+  const UNLOCK = window.Unlocks.create(store, HUNTS, /[?&]unlock=all\b/.test(location.search) && location.hostname !== 'huntducks.kayakguys.com');
+  const DOG = window.Dog, mac = new DOG.Dog(); // js/core/dog.js
+  const HILO = HUNTS.slice().sort((a, b) => (a.unlock || 0) - (b.unlock || 0)); // the hunt list: open ones first, then in the order they unlock
 
   // ---------- canvas / projection ----------
   // EYE: your eye height sitting in a kayak, in yards. BIRD_K: birds are drawn bigger than life so you can
@@ -62,7 +66,7 @@
   let skyName = 'dawn', sceneOpts = null; // sceneOpts: the hunt's own marsh (water, season, plants)
   function buildBackground(seed) {
     if (bgKey === skyName && seed == null) return; bgKey = skyName;
-    const s = setupNow; W3.build(skyName, seed == null ? 7 : seed, sceneOpts, s && s.view, s ? s.decoys.concat(spread.holes) : []);
+    const s = setupNow; W3.build(skyName, seed == null ? 7 : seed, sceneOpts, s && s.view, s ? s.decoys.concat(spread.holes) : [], G.dog ? DOG.STAND : null);
   }
 
   // ---------- ambient scene ----------
@@ -74,6 +78,7 @@
   function huntKeys(hunt, setup) {
     const keys = [];
     for (const id of Object.keys(hunt.mix)) { keys.push(id + '_hen'); if (!hunt.eclipse) keys.push(id + '_drake'); }
+    if (UNLOCK.dog()) keys.push(...DOG.KEYS);
     if (setup) keys.push(...setup.decoys.map(d => d.key)); else { const ds = decoySet(hunt); keys.push(...ds.drake, ...ds.hen); }
     return [...new Set(keys)].filter(k => D3 && D3.SPECIES[k.slice(0, k.lastIndexOf('_'))]);
   }
@@ -152,20 +157,20 @@
   function flightPlace(sp, r) {
     const F = (G.hunt && G.hunt.flight) || {}, hole = SPREAD.pickHole(spread, r); // the hunt's own flight lines: see CONTRIBUTING.md
     const real = decoys.filter(d => !d.jerk), kin = q => q.id === sp.id || (sp.group !== 'dabbler' && q.group === sp.group);
-    return FLY.makePlace({ wind: [WIND.x, WIND.z], hole: { X: hole.X, Z: hole.Z }, decoys: real, from: F.from || 'sides', climb: F.climb || 24, bend: F.bend || -1, channel: F.channel == null ? 0.5 : F.channel, eye: EYE, course: setupNow.view.course, water: setupNow.view.onWater,
+    return FLY.makePlace({ wind: [WIND.x, WIND.z], hole: { X: hole.X, Z: hole.Z }, decoys: real, from: F.from || 'sides', climb: F.climb || 24, bend: F.bend || -1, over: F.over || 0, channel: F.channel == null ? 0.5 : F.channel, eye: EYE, course: setupNow.view.course, water: setupNow.view.onWater,
       draw: spread.draw, match: real.some(d => kin(decoySp(d.key))), shy: SHY });
   }
 
   // ---------- tunables: fixed for now, meant to improve with levels later ----------
   const TUNE = {
-    retrieveSec: 1.8,        // hold time to retrieve one bird
+    retrieveSec: 1.8,        // hold time to retrieve one bird (until Mac is unlocked)
     reloadSecPerShell: 1.5,  // time to load each shell
     shells: 3,               // magazine size
   };
 
   // ---------- game state ----------
   const G = { state: 'menu', hunt: HUNTS[0], daily: false, seed: 1, t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], schedule: [],
-    score: 0, bag: [], shells: 3, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, rng: Math.random, attractT: 0 };
+    score: 0, bag: [], shells: 3, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, rng: Math.random, attractT: 0, dog: false }; // dog: Mac is along on this hunt
 
   function weightedPick(mix, r) {
     const tot = Object.values(mix).reduce((a, b) => a + b, 0); let x = r() * tot;
@@ -228,7 +233,7 @@
       const n = bagged.filter(x => x.id === bird.id).length;
       if (n >= lim.max) return { ok: false, why: `Over the ${nm.toLowerCase()} limit of ${lim.max}`, short: `${nm.toLowerCase()} limit already filled` };
       if (lim.hen != null && bird.sex === 'hen' && bagged.filter(x => x.id === bird.id && x.sex === 'hen').length >= lim.hen)
-        return { ok: false, why: `Over the hen ${nm.toLowerCase()} limit of ${lim.hen}`, short: `hen ${nm.toLowerCase()} limit already filled` };
+        return lim.hen === 0 ? { ok: false, why: `Hen ${nm.toLowerCase()}s are closed in this hunt`, short: `no hen ${nm.toLowerCase()}s this hunt` } : { ok: false, why: `Over the hen ${nm.toLowerCase()} limit of ${lim.hen}`, short: `hen ${nm.toLowerCase()} limit already filled` };
     }
     return { ok: true, why: '', short: '' };
   }
@@ -244,7 +249,7 @@
     if (G.reloading) stopReload(); // firing interrupts loading
     G.shells--; updateShells(); updateReloadUI();
     sfx.shot(); if (navigator.vibrate) try { navigator.vibrate(18); } catch (e) { /* no haptics */ }
-    G.fx.push({ k: 'flash', t: 0 });
+    G.fx.push({ k: 'flash', t: 0 }); mac.excite(0.7);
     G.fx.push({ k: 'ring', x: tx, y: ty, t: 0 });
     // find birds in the pattern
     // The pattern is a cone: about 19 inches across at 40 yards with life-size birds, so it covers the same
@@ -351,7 +356,7 @@
     return n;
   }
 
-  // ---------- retrieve: hold the right bird's button, first down first in ----------
+  // ---------- retrieve: hold the right bird's button, first down first in. With Mac along, one tap sends him ----------
   function retrieveOptions(b) {
     const ecl = b.eclipse && G.hunt.eclipse;
     const correct = label(b.sp, b.sex, b.eclipse);
@@ -374,7 +379,8 @@
   }
   function updateRetrieveTitle() {
     const n = G.retrieve.length;
-    $('#callit .q').textContent = n > 1 ? `Hold to retrieve · ${n} birds down` : 'Hold to retrieve';
+    const how = G.dog ? 'Tap to send Mac' : 'Hold to retrieve';
+    $('#callit .q').textContent = n > 1 ? `${how} · ${n} birds down` : how;
   }
   function renderRetrieve() {
     cancelHold();
@@ -384,6 +390,7 @@
     const box = $('#callit .opts'); box.innerHTML = '';
     it.opts.forEach(o => {
       const bt = document.createElement('button'); bt.className = 'opt hold';
+      const ready = performance.now() + 250; // so a double tap doesn't answer for the next bird too
       const bad = it.wrong.has(o);
       bt.innerHTML = `<span class="fill"></span><span class="txt">${bad ? `Not a ${o}` : `Retrieve ${o}`}</span>`;
       if (bad) { bt.classList.add('wrong'); bt.disabled = true; }
@@ -391,6 +398,7 @@
       bt.addEventListener('pointerdown', e => {
         e.stopPropagation(); e.preventDefault();
         if (bt.disabled || G.state !== 'play' || G.retrieve[0] !== it) return;
+        if (G.dog) { if (performance.now() > ready) pick(it, o, bt); return; }
         cancelHold(); G.hold = { it, o, bt, t: 0 };
         try { bt.setPointerCapture(e.pointerId); } catch (err) { /* not supported */ }
       });
@@ -408,8 +416,9 @@
     const landed = G.floaters.some(f => f.b === h.it.b);
     if (h.t >= 1 && landed) finishHold(); // a bird still falling can't be picked up yet
   }
-  function finishHold() {
-    const { it, o, bt } = G.hold; G.hold = null;
+  function finishHold() { const { it, o, bt } = G.hold; G.hold = null; pick(it, o, bt); }
+  // you said which bird it is: right, and it comes in (or Mac goes for it); wrong, and you try again
+  function pick(it, o, bt) {
     if (o !== it.correct) {
       it.wrong.add(o); it.first = false;
       bt.classList.add('wrong'); bt.disabled = true; bt.style.setProperty('--fill', 0); bt.querySelector('.txt').textContent = `Not a ${o}`;
@@ -417,13 +426,32 @@
       return;
     }
     G.retrieve.shift();
-    G.floaters = G.floaters.filter(f => f.b !== it.b);
+    if (G.dog) mac.send(it); else G.floaters = G.floaters.filter(f => f.b !== it.b);
     G.calls[1]++;
-    if (it.first) { G.calls[0]++; G.score += 25; toast(`Retrieved: ${it.correct} · ID'd right +25`, 'good', 1500); }
-    else toast(`Retrieved: ${it.correct}`, 'info', 1500);
+    const did = G.dog ? `Mac's on it: ${it.correct}` : `Retrieved: ${it.correct}`;
+    if (it.first) { G.calls[0]++; G.score += 25; toast(`${did} · ID'd right +25`, 'good', 1500); }
+    else toast(did, 'info', 1500);
     sfx.blip(true);
-    setTimeout(() => { if (G.state === 'play') applyVerdict(it.verdict); }, 380);
+    if (!G.dog) setTimeout(() => { if (G.state === 'play') applyVerdict(it.verdict); }, 380);
     updateHud(); renderRetrieve(); updateReloadUI();
+  }
+  // what Mac runs into on his way out and back
+  const macEnv = {
+    decoys: [], watch: null,
+    floating: b => G.floaters.find(f => f.b === b),
+    on(what, d) {
+      if (what === 'in' || what === 'out') { G.fx.push({ k: 'splash', X: d.X, Z: d.Z, t: 0, small: what === 'out' }); if (G.state === 'play') sfx.land(d.X, d.Z); }
+      else if (what === 'got') { G.floaters = G.floaters.filter(f => f.b !== d.b); G.fx.push({ k: 'splash', X: mac.X, Z: mac.Z, t: 0, small: true }); }
+      else if (what === 'back' && G.state === 'play') { sfx.blip(true); applyVerdict(d.verdict); }
+    },
+  };
+  function updateMac(dt) {
+    macEnv.decoys = setupNow.decoys;
+    // he watches the next bird to fetch, or else the closest birds in the air
+    const down = G.retrieve.length && G.floaters.find(f => f.b === G.retrieve[0].b); let w = down ? { X: down.X, Z: down.Z } : null, near = 90;
+    if (!w) for (const fl of G.flocks) for (const b of fl.birds) if (b.alive && b.pos[2] > 0) { const d = Math.hypot(...b.pos); if (d < near) { near = d; w = { X: b.pos[0], Z: b.pos[2] }; } }
+    if (w && near < 50) mac.excite(0.4);
+    macEnv.watch = w; mac.update(dt, macEnv);
   }
   function closeCallIt() { cancelHold(); $('#callit').style.display = 'none'; }
 
@@ -456,7 +484,7 @@
 
   // ---------- update ----------
   function startHunt(hunt, daily, seed, setup) {
-    G.hunt = hunt; G.daily = daily; G.seed = seed >>> 0; G.rng = mulberry(G.seed);
+    G.hunt = hunt; G.dog = UNLOCK.dog(); mac.reset(); G.daily = daily; G.seed = seed >>> 0; G.rng = mulberry(G.seed);
     skyName = hunt.sky; sceneOpts = hunt.scene || null; bgKey = ''; buildScene(G.seed ^ 0x9e37, setup); W3.setView(0, -0.04);
     Object.assign(G, { state: 'play', t: 0, time: 90, flocks: [], fallers: [], floaters: [], fx: [], score: 0, bag: [], shells: TUNE.shells, reloadT: 0, reloading: false, retrieve: [], hold: null, limitHit: false, shots: [], passes: 0, calls: [0, 0], ended: false, limitTimer: 0, bust: null, bustT: 0, bonuses: [], limitAt: 0 });
     bonusQ.length = 0; $('#bonus').className = '';
@@ -478,10 +506,14 @@
       if (G.bust) { G.bustT -= dt; if (G.bustT <= 0) endHunt(false); }
       updateReload(dt); updateCall(dt);
       if (G.hold && !G.bust) updateHold(dt);
+      if (G.dog) updateMac(dt);
       // limited out: the hunt ends once every bird is in hand
-      if (G.limitHit && !G.limitTimer && !G.retrieve.length && !G.fallers.length && !G.bust) G.limitTimer = 1.8 + limitBonuses() * 1.2;
+      if (G.limitHit && !G.limitTimer && !G.retrieve.length && !mac.busy() && !G.fallers.length && !G.bust) G.limitTimer = 1.8 + limitBonuses() * 1.2;
       if (G.limitTimer > 0) { G.limitTimer -= dt; if (G.limitTimer <= 0) endHunt(true); }
-      if (G.time <= 0 && !G.ended) { G.time = 0; endHunt(false); }
+      if (G.time <= 0 && !G.ended) {
+        // time's up while Mac is still swimming in with the last of your limit: that's a limit
+        G.time = 0; const made = G.limitHit && !G.retrieve.length && mac.busy() && !G.bust; if (made && !G.limitTimer) limitBonuses(); endHunt(made);
+      }
       updateTimer();
     } else if (G.state === 'menu' || G.state === 'brief' || G.state === 'end') {
       G.attractT -= dt;
@@ -524,7 +556,7 @@
   // ---------- the duck call: hold the button for each note ----------
   function callDown() {
     if (G.state !== 'play' || G.bust || caller.on) return;
-    G.quietT = Math.max(G.quietT, G.t + 2); sfx.callOn(caller.press(G.t)); $('#callBtn').classList.add('on');
+    G.quietT = Math.max(G.quietT, G.t + 2); mac.excite(1); sfx.callOn(caller.press(G.t)); $('#callBtn').classList.add('on');
   }
   function callUp() {
     if (!caller.on) return;
@@ -556,11 +588,14 @@
   }
 
   // ---------- render ----------
-  const hazeBase = () => skyName === 'overcast' ? 0.0042 : skyName === 'dawn' ? 0.0045 : 0.0026;
+  const hazeBase = () => skyName === 'first' ? 0.0035 : skyName === 'overcast' ? 0.0042 : skyName === 'dawn' ? 0.0045 : 0.0026;
+  // how much of a bird the air hides at a range, 0 to 1. Fog hides nearly everything past 60 yards or so and thins as the hunt goes on
+  const hazeOf = (r, prog) => skyName === 'fog' ? 1 - Math.exp(-Math.pow(r / lerp(37, 62, prog), 2)) : 1 - Math.exp(-r * hazeBase());
   function huntProgress() { return G.state === 'play' || G.state === 'paused' ? clamp(1 - G.time / 90, 0, 1) : G.state === 'end' ? 1 : 0.4; }
   function render(dt) {
     buildBackground();
     const t = G.t, prog = huntProgress();
+    W3.progress(prog);
     W3.render(t);
     ctx = sctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, uc.width, uc.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -574,6 +609,7 @@
     }
     // wakes around birds left on the water
     for (const f of G.floaters) { const p = project(f.X, 0, f.Z), L = lenPx(f.b.sp, p.range) * WATER_K * 1.15; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(p.sx, p.sy + L * 0.03, L * 0.62, L * 0.08, 0, 0, Math.PI * 2); ctx.stroke(); }
+    if (G.dog && mac.state !== 'sit') wake(t);
     draw3D(t, dt || 0, prog);
     W3.renderFg(); // the kayak and the reeds right around you, in front of the birds
     // effects layer: splash droplets, muzzle flash, shot rings, yardage
@@ -598,6 +634,34 @@
     ctx = sctx;
   }
 
+  // the V of ripples behind Mac when he is swimming
+  function wake(t) {
+    const a = mac.yaw * B3.DEG, s = Math.sin(a), c = Math.cos(a), near = clamp(Math.hypot(mac.X, mac.Z) / 14, 0.35, 1);
+    ctx.lineWidth = 1.4;
+    for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const pts = []; for (let k = 0; k <= 7; k++) { const back = (k * 0.62 - 0.9 + i * 0.35) * near, out = (0.25 + i * 0.22 + k * (0.2 + i * 0.05)) * near + 0.05 * Math.sin(t * 6 + k + i); pts.push(project(mac.X - s * back + c * out * sd, 0, mac.Z - c * back - s * out * sd)); }
+      if (pts.some(p => !p.vis)) continue;
+      ctx.strokeStyle = `rgba(255,255,255,${0.34 - i * 0.09})`; ctx.beginPath(); pts.forEach((p, k) => k ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy)); ctx.stroke();
+    }
+  }
+  // Mac, his stand, and the bird in his mouth
+  const limp = (() => { const p = B3.swimPose(0, 0, { alert: 0 }); if (p.neck) Object.assign(p.neck, { up: 40, upFlipped: 40, look: 0, level: 0, turn: 0 }); return p; })(); // wings shut, head hanging
+  function drawMac(t, prog) {
+    const R = FL.R;
+    for (const q of mac.parts(BIRD_K * WATER_K)) {
+      const p = project(q.X, q.Y, q.Z); if (!p.vis || p.sx < -W * 0.5 || p.sx > W * 1.5) continue;
+      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k: W3.focal() / Math.max(1, p.range) / DOG.CM * q.k * DPR, ray: [q.X, q.Y - EYE, q.Z], haze: hazeOf(p.range, prog), hazeCol: W3.hazeAt(p.sx, p.sy), yaw: q.yaw, pitch: q.pitch || 0, roll: q.roll || 0, pose: B3.restPose };
+      if (q.bird) { // held across his mouth, limp
+        if (!FL.has(q.bird.key)) continue;
+        const S = D3.SPECIES[q.bird.id]; o.k *= 0.8 * q.bird.sp.sizeIn * 2.54 / (S.modelLen || 61.4); o.roll = 165; o.pose = limp; R.drawDuck(q.bird.key, o); continue;
+      }
+      if (!FL.has(q.key)) continue;
+      if (q.clip != null) o.clipY = q.clip * DOG.CM / q.k;
+      if (q.refl) R.drawDuck(q.key, Object.assign({}, o, { refl: { a: 0.5, col: W3.waterAt(p.sx, p.sy + 8), wob: [0.9 * DPR, 6.283 / (5 * DPR), t * 2.6] } }));
+      R.drawDuck(q.key, o);
+    }
+  }
+
   // 3D layer: decoys, birds on the water, flying and falling birds, drawn far to near
   const spOfKey = k => k.slice(0, k.lastIndexOf('_'));
   function draw3D(t, dt, prog) {
@@ -609,16 +673,18 @@
     for (const f of G.floaters) items.push({ kind: 'float', f, b: f.b, key: f.b.key, X: f.X, Y: 0, Z: f.Z });
     for (const fl of G.flocks) for (const b of fl.birds) if (b.alive) items.push({ kind: onWater(b) ? 'swim' : 'fly', b, key: b.key, X: b.pos[0], Y: b.pos[1], Z: b.pos[2] });
     for (const f of G.fallers) items.push({ kind: 'fall', f, b: f.b, key: f.b.key, X: f.pos[0], Y: f.pos[1], Z: f.pos[2] });
+    if (G.dog) { const s = mac.state === 'sit' ? DOG.STAND : mac; items.push({ kind: 'mac', X: s.X, Y: 0, Z: s.Z }); }
     for (const it of items) it.p = project(it.X, it.Y, it.Z);
     items.sort((a, b) => b.p.range - a.p.range);
     for (const it of items) {
+      if (it.kind === 'mac') { drawMac(t, prog); continue; }
       if (!FL.has(it.key)) continue;
       const id = spOfKey(it.key), S = D3.SPECIES[id], sp = SP[id] || SP[id.replace('decoy_', '').replace('scaup', 'lesser_scaup')] || { sizeIn: S.sizeIn || 23 };
       const p = it.p; if (!p.vis || p.range < 2) continue;
       const L = it.kind === 'fly' || it.kind === 'swim' ? birdLen(it.b, p.range) : lenPx(sp, p.range) * (it.kind === 'decoy' ? DECOY_K * WATER_K : it.kind === 'float' ? WATER_K * 1.15 : 1);
       if (p.sx < -L * 1.5 || p.sx > W + L * 1.5 || p.sy < -L * 1.2 || p.sy > H + L * 0.3) continue;
       const k = L / 61 * (61.4 / (S.modelLen || 61.4)) * DPR;
-      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k, ray: [it.X, it.Y - EYE, it.Z], haze: 1 - Math.exp(-p.range * hazeBase()) * clamp((FLY.GONE - p.range) / 45, 0, 1), hazeCol: W3.hazeAt(p.sx, p.sy) };
+      const o = { cx: p.sx * DPR, cy: p.sy * DPR, k, ray: [it.X, it.Y - EYE, it.Z], haze: 1 - (1 - hazeOf(p.range, prog)) * clamp((FLY.GONE - p.range) / 45, 0, 1), hazeCol: W3.hazeAt(p.sx, p.sy) };
       if (it.kind === 'fly') {
         const b = it.b, v = b.vel, hs = Math.hypot(v[0], v[2]), landing = b.act === 'land' && b.landK > 0, jumping = b.act === 'jump';
         let pose = B3.flyPose(b, b.mode === 'cup' ? 'cupped' : b.mode, dt, t, S);
@@ -691,7 +757,8 @@
   function endHunt(limited) {
     if (G.ended) return; G.ended = true;
     for (const it of G.retrieve) G.score += it.verdict.pts; // still scored (and still a violation) if left on the water
-    G.retrieve = []; stopReload(); setTimeout(() => { $('#toasts').innerHTML = ''; }, 700);
+    for (const it of mac.jobs) G.score += it.verdict.pts; // and so are the ones Mac is still bringing in
+    mac.jobs = []; G.retrieve = []; stopReload(); setTimeout(() => { $('#toasts').innerHTML = ''; }, 700);
     bonusQ.length = 0; setTimeout(() => { if (!bonusBusy) $('#bonus').className = ''; }, 700);
     if (limited) { G.score += 150; }
     if (G.bust) G.score = 0; // ticketed: the whole hunt scores zero
@@ -699,7 +766,9 @@
     closeCallIt(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'none';
     const legal = G.bag.filter(b => b.ok).length, viol = G.bag.filter(b => !b.ok).length;
     const best = store.get('best', {}); const prevBest = best[G.hunt.id] || 0;
+    const opened = UNLOCK.add(G.score); // before the new best is saved, so it can tell what is new
     if (G.score > prevBest) { best[G.hunt.id] = G.score; store.set('best', best); }
+    showUnlocks(opened);
     $('#endKicker').textContent = 'Hunt over';
     $('#endTitle').textContent = G.bust ? 'Ticketed. Hunt over' : limited ? 'Limited out!' : legal ? 'Good hunt' : 'Tough morning';
     const eb = $('#endBust'); eb.style.display = G.bust ? 'block' : 'none';
@@ -729,6 +798,13 @@
     showArticle();
     setFacebookLink();
     setTimeout(() => { navStack.length = 0; navStack.push('ovEnd'); showOnly('ovEnd'); }, 600);
+  }
+  // on the results screen: what this score opened, and what comes next
+  function showUnlocks(got) {
+    const nx = UNLOCK.next(), el = $('#endUnlock');
+    el.innerHTML = got.map(u => `<h3 class="head">Unlocked: ${u.name}</h3><p>${u.what}</p>`).join('') + (nx ? `<p class="${got.length ? 'small' : ''}">${got.length ? 'Next' : `<b>Next unlock</b>`}: ${nx.name}, at a best score of ${nx.at}. Yours is ${UNLOCK.top()}.</p>` : '');
+    el.classList.toggle('got', got.length > 0); el.style.display = el.innerHTML ? 'block' : 'none';
+    if (got.length) { const fresh = store.get('fresh', []); store.set('fresh', fresh.concat(got.map(u => u.id))); }
   }
   function emojiGrid() { return G.shots.map(s => ({ legal: '🟩', viol: '🟥', sky: '🟨', miss: '⬜' }[s] || '⬜')).join(''); }
   function dateKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
@@ -770,11 +846,18 @@
   }
   function huntList() {
     const best = store.get('best', {}); const box = $('#huntList'); box.innerHTML = '';
-    HUNTS.forEach((h, i) => {
-      const unlocked = true; // every hunt is open from the start
-      const bt = document.createElement('button'); bt.className = 'hunt' + (unlocked ? '' : ' locked');
-      bt.innerHTML = `<div><div class="t">${unlocked ? '' : '🔒 '}${h.name}</div><div class="d">${h.sub}</div></div><div class="best">${best[h.id] != null ? 'Best ' + best[h.id] : ''}</div>`;
-      bt.addEventListener('click', () => { if (unlocked) brief(h, false); else toast(`Score 500 in ${HUNTS[i - 1].name} to unlock`, 'info'); });
+    const top = UNLOCK.top(), fresh = store.get('fresh', []), dog = UNLOCK.dog();
+    const m = document.createElement('div'); m.className = 'macrow';
+    m.innerHTML = `<img src="images/mac.webp" alt=""><div><div class="t">${dog ? 'Mac is hunting with you' : 'Hunt with Mac'}</div><div class="d">${dog ? 'Tap the right bird and he fetches it. No more holding the button.' : `Score ${window.Unlocks.DOG} on any hunt and he'll fetch your birds.`}</div>${dog ? '' : `<div class="prog"><i style="width:${Math.round(100 * clamp(top / window.Unlocks.DOG, 0, 1))}%"></i></div>`}</div>`;
+    box.appendChild(m);
+    HILO.forEach(h => {
+      const open = UNLOCK.hunt(h), isNew = open && fresh.includes(h.id);
+      const bt = document.createElement('button'); bt.className = 'hunt' + (open ? '' : ' locked');
+      bt.innerHTML = `<div><div class="t">${open ? '' : '🔒 '}${h.name}${isNew ? '<span class="tag">New</span>' : ''}</div><div class="d">${open ? h.sub : `Score ${h.unlock} on any hunt to unlock. Your best is ${top}.`}</div></div><div class="best">${best[h.id] != null ? 'Best ' + best[h.id] : ''}</div>`;
+      bt.addEventListener('click', () => {
+        if (!open) { toast(`Score ${h.unlock} on any hunt to unlock ${h.name}`, 'info', 2200); return; }
+        if (isNew) store.set('fresh', fresh.filter(x => x !== h.id)); brief(h, false);
+      });
       box.appendChild(bt);
     });
   }
@@ -904,7 +987,7 @@
   function pause() { if (G.state !== 'play') return; callUp(); sfx.wings([]); G.state = 'paused'; navStack.length = 0; showOnly('ovPause'); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   $('#bResume').addEventListener('click', () => { G.state = 'play'; showOnly(null); last = performance.now(); });
-  $('#bQuit').addEventListener('click', () => { G.state = 'menu'; G.flocks = []; G.fallers = []; G.floaters = []; G.retrieve = []; stopReload(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'none'; closeCallIt(); sfx.ambience(false); navStack.length = 0; go('ovTitle'); });
+  $('#bQuit').addEventListener('click', () => { G.state = 'menu'; G.flocks = []; G.fallers = []; G.floaters = []; G.retrieve = []; mac.reset(); stopReload(); $('#hud').style.display = 'none'; $('#shells').style.display = 'none'; $('#reloadBtn').style.display = $('#callBtn').style.display = 'none'; closeCallIt(); sfx.ambience(false); navStack.length = 0; go('ovTitle'); });
   $('#bHunts').addEventListener('click', () => { sfx.unlock(); huntList(); go('ovHunts'); });
   $('#bGuide').addEventListener('click', () => { guideList(); go('ovGuide'); });
   $('#bHow').addEventListener('click', () => go('ovHow'));
@@ -947,7 +1030,7 @@
     OPT.quality = OPT.quality === 'low' ? 'high' : 'low'; saveOpts(); renderOpts();
     W3.setQuality(OPT.quality); bgKey = ''; buildScene(7, setupNow); // rebuild the marsh at the new detail level
   });
-  $('#oReset').addEventListener('click', () => { store.set('best', {}); toast('Best scores cleared', 'info'); });
+  $('#oReset').addEventListener('click', () => { UNLOCK.keep(); store.set('best', {}); toast('Best scores cleared. Your unlocks stay', 'info'); });
 
   // ---------- boot ----------
   window.addEventListener('resize', resize);
@@ -957,5 +1040,5 @@
   requestAnimationFrame(loop);
 
   // test hooks (harmless in production)
-  window.KG = { W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, spread: () => spread, setup: () => setupNow, makeSetup, setShape, setPose, readyBirds, brief, startHunt, fire, project, lenPx, callDown, callUp, caller, sfx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
+  window.KG = { mac, UNLOCK, W3, OPT, G, HUNTS, TUNE, startReload, FL: () => FL, setSky: n => { skyName = n; bgKey = ''; }, decoys: () => decoys.map(d => [d.key, Math.round(d.Z), Math.round(d.X)]), huntKeys, spread: () => spread, setup: () => setupNow, makeSetup, setShape, setPose, readyBirds, brief, startHunt, fire, project, lenPx, callDown, callUp, caller, sfx, update, render, legality, endHunt, bonus, spawnFlock, mulberry };
 })();

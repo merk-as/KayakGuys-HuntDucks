@@ -110,7 +110,13 @@ ul.rules { margin: 6px 0 2px; padding-left: 18px; } ul.rules li { margin: 4px 0;
 .hunt .t { font-family: 'KGBrand', sans-serif; font-size: 19px; color: var(--kg-ink); }
 .hunt .d { font-size: 13px; color: var(--kg-text); font-weight: 400; margin-top: 2px; }
 .hunt .best { margin-left: auto; font-size: 12.5px; color: var(--kg-olive); font-weight: 700; white-space: nowrap; }
-.hunt.locked { opacity: .5; }
+.hunt.locked { background: transparent; box-shadow: inset 0 0 0 1px var(--kg-line); } .hunt.locked .t { color: #85837c; } .hunt .d { line-height: 1.35; }
+/* Mac on the hunt list, and what a score unlocked */
+.macrow { display: flex; gap: 12px; align-items: center; background: var(--kg-sage-l); border-radius: 12px; padding: 10px 14px 10px 10px; color: var(--kg-ink); }
+.macrow img { width: 64px; height: 64px; border-radius: 50%; flex: none; object-fit: cover; background: #b9c2b4; }
+.macrow > div { flex: 1; min-width: 0; } .macrow .t { font-family: 'KGBrand', sans-serif; font-size: 18px; } .macrow .d { font-size: 13px; line-height: 1.35; margin-top: 2px; }
+.prog { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.75); margin-top: 7px; overflow: hidden; } .prog i { display: block; height: 100%; border-radius: 4px; background: var(--kg-olive); }
+#endUnlock.got { background: var(--kg-sage-l); border-color: var(--kg-sage); }
 .stat { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--kg-line); font-size: 15px; color: var(--kg-text); }
 .stat b { font-family: 'KGBrand', sans-serif; font-weight: 400; font-size: 18px; color: var(--kg-ink); text-align: right; }
 .baglist { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
