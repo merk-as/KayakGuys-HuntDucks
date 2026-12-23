@@ -439,21 +439,18 @@ export function litterGeo(R, spots) { // spots: [[x, z, size]] in three coordina
 //  flooded hole the farmer knocked down: broken stalks, combine stubble, stalks lying in the water and
 //  leaf litter, out to the standing corn on the far side.
 // ---------------------------------------------------------------------
-// The hole, in game coordinates (X right, Z ahead of the blind). Everything outside it is standing corn.
-export function makeHole(k = 1) {
-  const far = (X) => (60 + 6 * Math.sin(X * 0.07 + 1) + 2 * Math.sin(X * 0.31)) * k;
-  const left = (Z) => -(33 + 4 * Math.sin(Z * 0.09)) * k, right = (Z) => (37 + 4 * Math.sin(Z * 0.07 + 2)) * k;
-  // the pocket you backed into: corn up both sides of the kayak, a cut-out for the boat, the edge
-  // running back to the sides from there
-  const back = (X) => { const a = Math.abs(X); return a < 2.1 ? -1.4 : a < 20 ? lerp(4.2, 1.0, Math.pow((a - 2.1) / 17.9, 0.8)) + 0.3 * Math.sin(X * 2.1) : 1.0 + 0.5 * Math.sin(X * 0.5); };
-  const inside = (X, Z) => Z > back(X) && Z < far(X) && X > left(Z) && X < right(Z);
-  // distance from (X, Z) to the edge, roughly (positive inside the hole)
-  const edge = (X, Z) => Math.min(Z - back(X), far(X) - Z, X - left(Z), right(Z) - X);
-  return { far, left, right, back, inside, edge };
+// The hole comes from the hunt's map: water where the corn was knocked down, standing corn everywhere else.
+// Around the kayak there is also the pocket you backed into, with corn up both sides of the boat.
+function makeHole(V) {
+  const pocket = (X, Z) => (Z > -1.4 && Z < 12 ? Math.min(2.1 + Math.max(0, Z - 2) * 0.4 - Math.abs(X), Z + 1.4, 12 - Z) : -9);
+  const edge = (X, Z) => { const w = V.water(X, Z), d = Math.hypot(X, Z); return Math.max(d < 5 && Math.abs(X) > 2.1 ? Math.min(w, d - 4.2) : w, pocket(X, Z)); };
+  return { edge, inside: (X, Z) => edge(X, Z) > 0 };
 }
 
 export function buildCornField(env) {
-  const { R, low, bg, fg, sway, mips, renderer, light, hole } = env;
+  const { R, low, bg, fg, sway, mips, renderer, light, view: V, inSight } = env, hole = makeHole(V);
+  // the rows run one way across the whole field, whichever way the kayak points: a is across the rows, b along them
+  const turn = V.map.rows - V.pose.h, ct = Math.cos(turn), st = Math.sin(turn), rowX = (a, b) => a * ct + b * st, rowZ = (a, b) => b * ct - a * st, rowRy = -turn;
   const atlas = makeCornAtlas(mips);
   const mat = cornMaterial(atlas, sway);
   const v3 = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(), m4 = new THREE.Matrix4(), col = new THREE.Color();
@@ -473,10 +470,11 @@ export function buildCornField(env) {
   const cornRow = 0.84;
 
   // standing corn in rows running out ahead (so you can see down the row channels)
-  for (let row = -60; row <= 60; row++) {
+  for (let row = -92; row <= 92; row++) {
     const X0 = row * cornRow;
-    for (let Z = -16; Z < 80; Z += 0.24 + R() * 0.08) {
-      const X = X0 + (R() - 0.5) * 0.12;
+    for (let b = -78; b < 78; b += 0.24 + R() * 0.08) {
+      const a = X0 + (R() - 0.5) * 0.12, X = rowX(a, b), Z = rowZ(a, b);
+      if (Z < -16) continue;
       if (hole.inside(X, Z)) continue;
       if (R() < 0.07) continue; // gaps where a plant didn't come up
       const d = Math.hypot(X, Z), az = Math.atan2(X, Z);
@@ -485,7 +483,7 @@ export function buildCornField(env) {
       if (d > 9 && depth > (low ? 4 : 7)) continue; // deeper in, the painted wall does the job
       if (d > 14 && Math.abs(X) > 1.5 && Z < 1.6 && depth > 3) continue;
       if (d > 80) continue;
-      const ry = Math.PI / 2 + (R() - 0.5) * 1.2, sc = 0.92 + R() * 0.16, sh = (0.8 + R() * 0.26) * lerp(1, 0.55, clamp(depth / 3, 0, 1)); // darker deeper in, where the light doesn't reach
+      const ry = rowRy + Math.PI / 2 + (R() - 0.5) * 1.2, sc = 0.92 + R() * 0.16, sh = (0.8 + R() * 0.26) * lerp(1, 0.55, clamp(depth / 3, 0, 1)); // darker deeper in, where the light doesn't reach
       if (d < near3D) put3('fg', 'standing', X, Z, ry, sc, sh);
       else cards[d < 9 ? 'fg' : 'bg'].standing.push([X, -Z, sc, sh]);
     }
@@ -494,8 +492,8 @@ export function buildCornField(env) {
   const litter = [];
   for (let row = -45; row <= 45; row++) {
     const X0 = row * cornRow;
-    for (let Z = 0; Z < 26; Z += 0.3 + R() * 0.12) {
-      const X = X0 + (R() - 0.5) * 0.1;
+    for (let b = -20; b < 20; b += 0.3 + R() * 0.12) {
+      const a = X0 + (R() - 0.5) * 0.1, X = rowX(a, b), Z = rowZ(a, b); if (Z < 0) continue;
       if (!hole.inside(X, Z) || R() > 0.22) continue;
       if (Math.abs(X) < 0.6 && Z < 3.7) continue; // not through the kayak
       const d = Math.hypot(X, Z);
@@ -503,7 +501,7 @@ export function buildCornField(env) {
       put3(d < 4 ? 'fg' : 'bg', d < 6 ? 'stub' : 'stubFar', X, Z, R() * 6.28, 0.7 + R() * 0.5, 0.8 + R() * 0.25);
     }
   }
-  const decoyGap = (X, Z) => Z > 9 && Z < 42 && Math.abs(X) < 0.42 * Z + 3; // keep the spread mostly open
+  const decoyGap = (X, Z) => (Z > 9 && Z < 42 && Math.abs(X) < 0.42 * Z + 3) || inSight(X, Z); // keep the spread mostly open
   const nScatter = low ? 1400 : 2600;
   for (let i = 0; i < nScatter; i++) {
     // more near the edges of the hole and close to you, thinning out across the open water
@@ -575,7 +573,7 @@ export function buildCornField(env) {
     texs.forEach((tex, ti) => {
       const part = list.filter((_, j) => j % texs.length === ti); if (!part.length) return;
       const mesh = new THREE.InstancedMesh(geo, cardMat(tex), part.length);
-      part.forEach(([x, z, s, sh], i) => { v3.set(x, -0.02, z); q.setFromEuler(e.set(0, Math.PI / 2 + (R() - 0.5) * 0.8, 0)); s3.set(s, s * (0.94 + R() * 0.12), s); m4.compose(v3, q, s3); mesh.setMatrixAt(i, m4); mesh.setColorAt(i, col.setRGB(sh, sh, sh)); });
+      part.forEach(([x, z, s, sh], i) => { v3.set(x, -0.02, z); q.setFromEuler(e.set(0, rowRy + Math.PI / 2 + (R() - 0.5) * 0.8, 0)); s3.set(s, s * (0.94 + R() * 0.12), s); m4.compose(v3, q, s3); mesh.setMatrixAt(i, m4); mesh.setColorAt(i, col.setRGB(sh, sh, sh)); });
       mesh.frustumCulled = false; (layer === 'fg' ? fg : bg).add(mesh);
     });
   }
@@ -593,16 +591,8 @@ export function buildCornField(env) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
       bg.add(new THREE.Mesh(g, wallMat));
     };
-    for (const off of [4.5, 9]) {
-      const P = [];
-      const L0 = hole.left(4) - off, R0 = hole.right(4) + off;
-      for (let Z = -30; Z <= hole.far(L0) + off; Z += 1) P.push([hole.left(Z) - off, Z]);
-      for (let X = L0; X <= R0; X += 1) P.push([X, hole.far(X) + off]);
-      for (let Z = hole.far(R0) + off; Z >= -30; Z -= 1) P.push([hole.right(Z) + off, Z]);
-      strip(P);
-      // and behind you, past the 3D corn
-      const B = []; for (let X = -40; X <= 40; X += 1) B.push([X, Math.min(hole.back(X), 1.4) - off - 6]);
-      strip(B);
+    for (const off of [4.5, 9]) for (const L of V.contour(-off)) { // skipped where it would cut across the corn right beside you
+      let run = []; for (const q of L) { const d = Math.hypot(q[0], q[1]); if (d < 7 || d > 190) { if (run.length > 2) strip(run); run = []; } else run.push(q); } if (run.length > 2) strip(run);
     }
     // other fields on the horizon: the same corn, far off and hazy
     for (const [r, h] of [[260, 4], [520, 7]]) {

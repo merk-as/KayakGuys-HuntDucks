@@ -58,7 +58,7 @@ const sandbox = { window: {}, console, Math, JSON, Object, Array, Set, Map, Floa
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 const load = (f) => { try { vm.runInContext(`(function(window){${read(f)}\n})(window);`, sandbox, { filename: f }); } catch (e) { err(`${f} failed to load: ${e.message}`); } };
-for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/data/articles.js', 'js/core/d3engine.js']) load(f);
+for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/data/articles.js', 'js/core/d3engine.js', 'js/core/marsh-map.js']) load(f);
 for (const f of huntFiles) load(`js/hunts/${f}`);
 const W = sandbox.window;
 const SPECIES = W.SPECIES || [], SP = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
@@ -88,6 +88,13 @@ for (const sp of SPECIES) {
 for (const p of W.CONFUSION || []) for (const k of ['a', 'b']) if (!SP[p[k]]) err(`confusion pair "${p.title}" names unknown species "${p[k]}"`);
 for (const [k, v] of Object.entries(W.THUMBS || {})) if (!existsSync(join(root, v))) err(`thumbnail for ${k} points at ${v}, which does not exist`);
 
+// decoys drawn from files: every model and paint sheet must be there
+for (const S of Object.values(D3SP)) if (S.glb) {
+  for (const sex of ['drake', 'hen']) for (const f of [S.glb[sex], ...((S.sheets && S.sheets[sex]) || [])]) {
+    if (!f || !existsSync(join(root, f.split('?')[0]))) err(`decoy "${S.id}" ${sex} needs ${f}, but that file does not exist`);
+  }
+}
+
 const HUNTS = W.KG_HUNTS || [];
 if (!HUNTS.length) err('no hunts were registered (js/hunts/*.js)');
 const ids = new Set();
@@ -105,6 +112,21 @@ for (const h of HUNTS) {
       if (fl.climb != null && !(fl.climb >= 8 && fl.climb <= 40)) err(`${where}: flight.climb must be between 8 and 40 (yards)`);
       if (fl.bend != null && ![-1, 1].includes(fl.bend)) err(`${where}: flight.bend must be -1 (the river bends left) or 1 (right)`);
       if (fl.channel != null && !(fl.channel >= 0 && fl.channel <= 1)) err(`${where}: flight.channel must be between 0 and 1`);
+    }
+  }
+  if (h.map != null) { // optional: the lie of the land, js/core/marsh-map.js
+    const m = h.map, num = (v) => typeof v === 'number' && isFinite(v), pt = (p) => Array.isArray(p) && p.length === 2 && p.every(num), before = errors.length;
+    if (!(m.across >= 120 && m.across <= 600)) err(`${where}: map.across must be between 120 and 600 (yards)`);
+    if (!Array.isArray(m.water) || !m.water.length) err(`${where}: map.water needs at least one shape`);
+    for (const k of ['water', 'land', 'open']) for (const s of m[k] || []) {
+      if (s.path) { if (!(Array.isArray(s.path) && s.path.length > 1 && s.path.every(pt) && [].concat(s.wide).every((w) => w > 0))) err(`${where}: a path in map.${k} needs two or more [x, y] points and "wide"`); }
+      else if (!(pt(s.at) && pt(s.r) && s.r.every((v) => v > 0))) err(`${where}: a shape in map.${k} needs at: [x, y] and r: [across, down]`);
+    }
+    if (h.scene && h.scene.water === 'river' && !(m.water && m.water[0] && m.water[0].path)) err(`${where}: a river's first map.water shape must be a path`);
+    for (const s of m.spots || []) if (!s.name || !pt(s.at)) err(`${where}: every map spot needs a name and at: [x, y]`);
+    if (errors.length === before) {
+      const M = W.MarshMap.make(h); if (M.seats.length < 20) err(`${where}: the map has hardly anywhere to put the kayak (${M.seats.length} places). It needs more open water beside cover`);
+      else M.spots.forEach((q, i) => { const s = m.spots && m.spots[i]; if (s && Math.hypot(q.x - s.at[0], q.y - s.at[1]) > 30) notes.push(`${where}: map spot "${s.name}" is a long way from any usable edge, so it moved to ${Math.round(q.x)}, ${Math.round(q.y)}`); });
     }
   }
   if (h.scene != null) { // optional: the hunt's own marsh

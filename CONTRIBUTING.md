@@ -27,8 +27,9 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `id` | Short unique name, letters only. Best scores are saved under it, so don't change it later. |
 | `name`, `sub` | Title and one-line description on the hunt list. |
 | `sky` | `dawn`, `clear` or `overcast`. Sets the light and the marsh colors. |
-| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: how far off the bank is; `river`: a shallow, sandy river bend with a steep cut bank on your right, a sandbar across the channel and cottonwood timber all round; `field`: a flooded corn field, where you sit in the edge of standing corn over a knocked-down hole; the corn is built in `js/world/corn.js`), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`, `willow`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
-| `flight` | Optional. Where the birds come from: `from` is `sides` (the default: they swing in across the marsh from left or right) or `ahead` (up or down a river channel in front of you, for hunts with banks and timber), `climb` (8 to 40 yards) is how high they climb before leaving over the trees, and for `ahead`, `bend` (-1 left, 1 right: which way the river turns out ahead) and `channel` (0 to 1: the share of birds that follow the water round the bend instead of coming over the trees). |
+| `scene` | Optional. The hunt's own marsh: `water` (`pond`, `marsh` or `big`: marsh plants and open water; `river`: a shallow, sandy river with steep cut banks, sandbars and cottonwood timber; `field`: a flooded corn field, where you sit in the edge of standing corn; the corn is built in `js/world/corn.js`), `season` (0 green to 1 brown), `hide` (0.3 to 2: how thick the cover around the kayak is), `plants` (weights 0 to 1 for `smartweed`, `sedge`, `millet`, `bulrush`, `cattail`, `stubble`, `willow`), and for winter hunts `ice` (shelf ice around an open hole, 0 to 1), `snow` (0 to 1) and `snowfall` (falling snow, 0 to 1). |
+| `map` | The hunt from straight above. Every hunt should have its own: see **Draw a map** below. |
+| `flight` | Optional. Where the birds come from: `from` is `sides` (the default: they swing in across the marsh from left or right) or `ahead` (up or down a river channel in front of you, for hunts with banks and timber), `climb` (8 to 40 yards) is how high they climb before leaving over the trees, and for `ahead`, `channel` (0 to 1: the share of birds that follow the water round the bend instead of coming over the trees). |
 | `eclipse` | `true` for early season: drakes look like hens. |
 | `mix` | Which species fly and how often. Numbers are relative weights. Species ids are in `js/data/species.js`. |
 | `rules.bag` | Total bag limit. |
@@ -36,12 +37,27 @@ Before you open a pull request, run `node tools/check.mjs` and play a hunt in a 
 | `rules.limits` | Optional. Per-species limits, for example `mallard: { max: 4, hen: 2 }`. `max: 0` means closed. |
 | `text` | The rules as shown on the briefing screen. |
 | `tip` | One ID tip for this hunt. |
-| `decoys` | Decoy models for the spread, for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. |
+| `decoys` | Decoy models for the starting spread (players can swap and move them; the layout comes from the wind, see `js/core/spread.js`), for example `{ drake: ['decoy_mallard_drake'], hen: ['decoy_mallard_hen'] }`. The lists are dealt out in turn, so repeat a name to get more of it. There are `mallard`, `gadwall`, `green_winged_teal`, `blue_winged_teal`, `northern_pintail`, `american_wigeon`, `northern_shoveler`, `scaup`, `canvasback` and `redhead`, each with `_drake` and `_hen`. |
 
 Optional: to give a new hunt its own Facebook/link preview when players share their score, add it to `HUNTS` in `functions/share.js` and put a 1200x630 picture in `images/share/`. Without that it shares with the general picture. `node tools/check.mjs` reminds you.
 
 Game limits are for the game only. Real regulations vary by state and season, so keep hunts realistic but
 don't present them as legal advice.
+
+## Draw a map
+
+The `map` in a hunt file is a handful of simple shapes. The game roughens the edges, scatters cover, builds the 3D scene and draws the picture on the map screen from it.
+
+- `across`: how wide the map is, in yards (about 200 to 450).
+- `water`: pools `{ at: [x, y], r: [half width, half height], turn: degrees }` and channels `{ path: [[x, y], ...], wide: yards }` (`wide` can be a list, one width per point).
+- `land`: islands and points, the same shapes, cut back out of the water.
+- `potholes` and `rafts` (0 to 1): little ponds back in the cover, and clumps of cover out in the water. `rough` (0 to 1) is how ragged the edges are.
+- `open`: only for hunts with `ice`. The water that isn't frozen.
+- `rows`: only for corn. The compass direction the rows run.
+- `spots`: two or three good places to put the kayak, `{ name, at: [x, y], face: compass degrees }`. The first is where a hunt starts, and it sets where the sun is. They slide to the nearest edge of cover.
+- For a river, the first `water` shape is the channel. Cut banks go on the outside of each bend and sandbars on the inside by themselves.
+
+`js/core/marsh-map.js` turns this into the lie of the land, and `js/core/marsh-paint.js` draws it from above.
 
 ## Work on the 3D scene
 
@@ -50,6 +66,13 @@ ears, stubble, floating litter and the baked cards used far off) in `js/world/co
 by the duck engine. The game talks to the scene through a few functions (`build`, `render`, `renderFg`,
 `project`, `look`, `resize`, `hazeAt`, `waterAt`), and those need to keep working the same way.
 Units are yards; the game's Z (straight ahead) is three.js `-z`.
+
+How the birds behave is in `js/core/flight.js`: the routes flocks fly, how they circle, land and flare, how they take to calling, and each species' habits (`HABITS`). `node tools/flight-sim.mjs` flies flocks without a browser and prints how close they come and how often they land. The duck call button is read in `js/core/calling.js`.
+
+Every sound is made in code in `js/core/sounds.js`; there are no recordings in the game. Each duck's voice is a function in `VOICES`, tuned to the pitch, length and rhythm of real birds. If you would rather add a recording, it needs a license that allows sharing it in an open source project, including commercial use.
+
+The ducks' poses (flying, landing, sitting, jumping) are in `js/core/birds3d.js` and `D3.pose` in `js/core/d3renderer.js`.
+If a phone can't keep up, the scene lowers its own resolution (`watchSpeed` in `world3d.js`).
 
 Keep it running smoothly on a mid-range phone. Use the Options screen's **Graphics: Low** setting to test the
 lighter version too.
