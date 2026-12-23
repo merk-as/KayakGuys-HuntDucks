@@ -30,42 +30,40 @@ function noise2(seed) {
 // ---------------------------------------------------------------------
 //  The lie of the land
 // ---------------------------------------------------------------------
-// The river runs out ahead of the kayak and bends away to the left about 90 yd out, so the cut
-// bank on the outside of the bend (your right) swings across in front of you as the far backdrop.
-// The kayak is tucked in at the edge of the sandbar on the inside of the bend (your left), where the
-// river is shallow and grassy; the deep side runs along the cut bank across the channel.
-export function riverShape(seed = 1) {
-  const n1 = noise2(seed * 7 + 1), n2 = noise2(seed * 7 + 2), n3 = noise2(seed * 7 + 3);
-  const XR = (Z) => 19 + 5 * sstep(0, 40, Z) - 0.012 * Math.max(0, Z - 50) ** 2 + 0.004 * Math.min(0, Z + 10) ** 2
-    + 1.1 * Math.sin(Z * 0.11) + 0.6 * Math.sin(Z * 0.31 + 1);
-  const XL = (Z) => -3.4 - 11.5 * sstep(2, 36, Z) - 0.012 * Math.max(0, Z - 45) ** 2 - 0.003 * Math.min(0, Z + 6) ** 2 + 0.5 * Math.sin(Z * 0.23 + 2);
-  const slope = (f, Z) => (f(Z + 0.5) - f(Z - 0.5));
+// The course of the river, its cut banks (outside each bend) and sandbars (inside) come from the hunt's map
+// (js/core/marsh-map.js). This turns them into heights, in the kayak's frame.
+export function riverShape(V) {
+  const M = V.map, rv = M.river, [n1, n2, n3] = M.noise;
+  const near = (X, Z) => { const [x, y] = V.toMap(X, Z); return rv.at(x, y); };
+  const bankTop = (x, y) => 3.3 + 1.5 * n1(x * 0.025, y * 0.025) + 0.4 * n3(x * 0.1, y * 0.1);
   // height of the ground (or the river bottom, when below 0) at a point
   function H(X, Z) {
-    const xr = XR(Z), xl = XL(Z);
-    const eR = (X - xr) / Math.sqrt(1 + slope(XR, Z) ** 2); // yards past the right water's edge, roughly square to the bank
-    const eL = (xl - X) / Math.sqrt(1 + slope(XL, Z) ** 2); // yards past the left water's edge
-    const dune = 0.045 * Math.sin(X * 0.9 + Z * 0.35 + n1(X * 0.2, Z * 0.2) * 6) + 0.05 * (n2(X * 0.15, Z * 0.15) - 0.5);
-    if (eR >= 0 && eR >= eL) { // the cut bank and the bottomland on top of it
-      const top = 3.3 + 1.5 * n1(X * 0.025, Z * 0.025) + 0.006 * Math.min(eR, 120) + 0.4 * n3(X * 0.1, Z * 0.1);
-      const lip = 1.0 + 0.6 * n3(X * 0.3, Z * 0.3); // how far the face runs before it tops out
-      const face = sstep(0, lip, eR);
-      const slump = 0.35 * sstep(0, 0.5, eR) * (1 - face) * n2(Z * 0.4, 3.1); // blocks of bank that have caved in
-      return lerp(0.15, top, face) + slump;
+    const [x, y] = V.toMap(X, Z), q = rv.at(x, y), e = q.e;
+    const dune = 0.045 * Math.sin(x * 0.9 + y * 0.35 + n1(x * 0.2, y * 0.2) * 6) + 0.05 * (n2(x * 0.15, y * 0.15) - 0.5);
+    let h;
+    if (e >= 0) {
+      // the cut bank and the bottomland on top of it
+      const lip = 1.0 + 0.6 * n3(x * 0.3, y * 0.3), face = sstep(0, lip, e); // how far the face runs before it tops out
+      const slump = 0.35 * sstep(0, 0.5, e) * (1 - face) * n2((x + y) * 0.3, 3.1); // blocks of bank that have caved in
+      const cut = lerp(0.15, bankTop(x, y) + 0.006 * Math.min(e, 120), face) + slump;
+      // the sandbar, then a low bank into the willows and the bottomland behind
+      const w = rv.bar(q.cut), bar = -0.2 + 0.042 * Math.min(e, 13) + dune * 0.6 + lerp(0, 1.3, sstep(w - 2, w + 4, e)) + sstep(w + 4, w + 46, e) * (0.4 + 0.8 * n1(x * 0.03, y * 0.03));
+      h = lerp(bar, cut, q.cut);
+    } else { // the channel: shallow on the sandbar side, deepest (about 2.5 ft) along the cut bank
+      const bed = -(0.2 + 0.68 * Math.pow(q.t, 1.4)) + dune;
+      h = lerp(bed, lerp(bed, lerp(-0.2, 0.15, q.cut), sstep(-2.5, 0, e)), 1); // sand slumped off the foot of the bank
     }
-    if (eL >= 0) { // the sandbar, then a low bank into the willows and the bottomland behind
-      let h = -0.2 + 0.042 * Math.min(eL, 13) + dune * 0.6;
-      h += lerp(0, 1.3, sstep(12, 18, eL)) + sstep(18, 60, eL) * (0.4 + 0.8 * n1(X * 0.03, Z * 0.03));
-      return h;
-    }
-    // the channel: shallow on the sandbar side, deepest (about 2.5 ft) along the cut bank
-    const t = clamp((X - xl) / Math.max(4, xr - xl), 0, 1);
-    let bed = -(0.2 + 0.68 * Math.pow(t, 1.4)) + dune; // about 8 in by the sandbar, 2.5 ft along the cut bank
-    bed += 0.85 * Math.exp(-(((t - 0.2) / 0.12) ** 2) - (((Z - 72) / 16) ** 2)); // a bar breaking the surface farther up
-    return lerp(bed, 0.15, sstep(-2.5, 0, eR)); // sand slumped off the foot of the cut bank
+    const u = Math.max(0, Math.abs(Z - 1.35) - 2.2), d = Math.hypot(X, u); // the kayak floats: no ground pokes up through it
+    return Math.min(h, lerp(-0.22, h, sstep(0.7, 1.9, d)));
   }
-  function bankTop(X, Z) { return 3.3 + 1.5 * n1(X * 0.025, Z * 0.025) + 0.4 * n3(X * 0.1, Z * 0.1); }
-  return { XR, XL, H, bankTop, slope, n1, n2, n3 };
+  // walk both banks: fn(X, Z, e, cut) at e yards back from the water, for every step of the channel within reach
+  function banks(R, fn, reach = 280) {
+    for (let i = 0; i < rv.n; i++) for (const side of [-1, 1]) {
+      const p0 = V.toKayak(rv.C[i][0], rv.C[i][1]); if (Math.hypot(p0[0], p0[1]) > reach) continue;
+      fn((e) => { const t = R(), j = Math.min(rv.n - 1, i + 1), a = rv.beside(i, side, e), b = rv.beside(j, side, e); return V.toKayak(lerp(a[0], b[0], t), lerp(a[1], b[1], t)); }, rv.cut(i, side), i, side);
+    }
+  }
+  return { H, near, banks, bankTop, n1, n2, n3 };
 }
 
 // ---------------------------------------------------------------------
@@ -307,10 +305,10 @@ export function willowCard(seed, p, alphaTex, rngf) {
 // ---------------------------------------------------------------------
 //  Build it
 // ---------------------------------------------------------------------
-// ctx: { groups, P, p, R, low, rng, coverageMips, cardField, T, KIND, pick, lane, skyU, sunDir }
+// ctx: { groups, P, p, R, low, rng, coverageMips, cardField, T, KIND, pick, lane, inSight, view }
 export function buildRiver(ctx) {
   const { groups, P, p, R, low, rng, coverageMips } = ctx;
-  const S = riverShape(ctx.seed || 1), H = S.H;
+  const V = ctx.view, S = riverShape(V), H = S.H;
 
   // ---- ground: one mesh from under the kayak out to the horizon, on rings that get coarser with distance ----
   {
@@ -323,11 +321,10 @@ export function buildRiver(ctx) {
         const h = H(X, Z);
         pos[k * 3] = X; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -Z;
         // where grass has grown over the sand: the bottomland, not the bar or the bank face
-        const xr = S.XR(Z), xl = S.XL(Z);
-        const onRight = X > xr, eL = xl - X;
-        grass[k] = onRight ? sstep(0.6, 2.2, h) : sstep(9, 17, eL) * sstep(0.5, 1.2, h);
-        grass[k] = clamp(grass[k] - 0.35 * (S.n2(X * 0.08, Z * 0.08) - 0.5) * (1 - grass[k]) * 2, 0, 1);
-        top[k] = onRight ? S.bankTop(X, Z) : 1.6;
+        const q = S.near(X, Z), [mx, my] = V.toMap(X, Z), w = V.map.river.bar(q.cut);
+        grass[k] = q.e <= 0 ? 0 : lerp(sstep(w - 5, w + 3, q.e) * sstep(0.5, 1.2, h), sstep(0.6, 2.2, h), q.cut);
+        grass[k] = clamp(grass[k] - 0.35 * (S.n2(mx * 0.08, my * 0.08) - 0.5) * (1 - grass[k]) * 2, 0, 1);
+        top[k] = lerp(1.6, S.bankTop(mx, my), q.cut);
         if (i < NR) { const a = k, b = i * NA + (j + 1) % NA, c = a + NA, d = b + NA; idx.push(a, b, c, b, d, c); } // wound so the normals face up
       }
     }
@@ -407,29 +404,20 @@ export function buildRiver(ctx) {
   };
   const kindOf = (r) => (r < 0.5 ? 'cottonwood' : r < 0.62 ? 'cedar' : r < 0.8 ? 'small' : 'willow');
   const tall = (k) => ({ cottonwood: lerp(16, 26, R()), cedar: lerp(5, 10, R()), small: lerp(7, 12, R()), willow: lerp(9, 15, R()), brush: lerp(1.6, 3, R()) }[k]);
-  // along the top of the cut bank, all the way round the bend
-  for (let Z = -120; Z < 260; Z += lerp(1.8, 4.5, R())) {
-    const sl = Math.sqrt(1 + S.slope(S.XR, Z) ** 2);
-    for (let k = 0; k < 3; k++) {
-      const e = 2.2 + Math.pow(R(), 1.3) * 55, X = S.XR(Z) + e * sl, r = Math.hypot(X, Z);
-      if (r < 12) continue;
-      const kd = e < 6 && R() < 0.5 ? 'cottonwood' : kindOf(R()); add(kd, X, Z, tall(kd) * lerp(0.7, 1, sstep(12, 40, r)));
-      if (R() < 0.7) { const e2 = 1.4 + R() * 12; add('brush', S.XR(Z) + e2 * sl, Z + (R() - 0.5) * 3, tall('brush')); }
+  // along the top of each cut bank, and behind the sandbars: willows first, then timber
+  S.banks(R, (at, cut) => {
+    const w = V.map.river.bar(cut), steep = cut > 0.55;
+    for (let k = 0; k < (steep ? 3 : 1); k++) {
+      const e = steep ? 2.2 + Math.pow(R(), 1.3) * 55 : w + 1.5 + Math.pow(R(), 1.2) * 60, [X, Z] = at(e), r = Math.hypot(X, Z); if (r < 13) continue;
+      const kd = steep ? (e < 6 && R() < 0.5 ? 'cottonwood' : kindOf(R())) : e < w + 10 ? (R() < 0.6 ? 'willow' : 'small') : kindOf(R());
+      if (S.near(X, Z).e > (steep ? 1.5 : 6)) add(kd, X, Z, tall(kd) * lerp(0.7, 1, sstep(12, 40, r)) * (!steep && e < w + 10 ? 0.8 : 1));
+      if (steep && R() < 0.7) { const [bx, bz] = at(1.4 + R() * 12); if (Math.hypot(bx, bz) > 7) add('brush', bx, bz, tall('brush')); }
     }
-  }
-  // the inside of the bend: willows at the back of the sandbar, timber behind
-  for (let Z = -120; Z < 260; Z += lerp(2.5, 6, R())) {
-    const sl = Math.sqrt(1 + S.slope(S.XL, Z) ** 2);
-    for (let k = 0; k < 2; k++) {
-      const e = 15 + Math.pow(R(), 1.2) * 60, X = S.XL(Z) - e * sl;
-      const kd = e < 24 ? (R() < 0.6 ? 'willow' : 'small') : kindOf(R());
-      add(kd, X, Z, tall(kd) * (e < 24 ? 0.8 : 1));
-    }
-  }
+  });
   // scattered timber across the whole bottom, out to the haze
   for (let i = 0; i < (low ? 220 : 420); i++) {
     const a = R() * Math.PI * 2, r = lerp(70, 380, Math.sqrt(R())), X = Math.sin(a) * r, Z = Math.cos(a) * r;
-    const kd = kindOf(R()); add(kd, X, Z, tall(kd));
+    const kd = kindOf(R()); if (S.near(X, Z).e > 18) add(kd, X, Z, tall(kd));
   }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), col = new THREE.Color(), eul = new THREE.Euler();
   const plane = new THREE.PlaneGeometry(1, 1); plane.translate(0, 0.5, 0);
@@ -470,43 +458,46 @@ export function buildRiver(ctx) {
         log(bx, by, bz, bx + Math.sin(la) * ll * 0.5, by + ll * (0.5 + R() * 0.6), bz + Math.cos(la) * ll * 0.5, r * 0.35, r * 0.12); }
       for (let k = 0; k < 7; k++) { const la = R() * 6.28, ll = r * (2 + R() * 3); log(X, y0, Z, X + Math.sin(la) * ll * 0.6, y0 + (R() - 0.3) * ll, Z + Math.cos(la) * ll * 0.6, r * 0.3, r * 0.08); } // root wad
     };
-    snag(S.XR(46) + 0.5, 46, -2.3, 11, 0.32, -0.5);    // a cottonwood fallen off the cut bank into the river
-    snag(S.XR(-14) + 0.2, -14, -2.0, 8, 0.25, -0.4);   // and one behind you
-    snag(S.XL(30) - 4, 30, 2.7, 9, 0.28, 0.4);         // a sun-bleached log up on the sandbar
-    snag(S.XL(62) - 9, 62, 0.6, 7, 0.22, 0.2);
-    snag(S.XR(112) + 1, 112, -3.6, 10, 0.3, -0.4);
+    // cottonwoods fallen off the cut banks into the river, and bleached logs up on the sandbars
+    const RV = V.map.river, last = { 1: -99, '-1': -99 };
+    for (let i = 4; i < RV.n - 4; i++) for (const side of [1, -1]) {
+      const c = RV.cut(i, side), k = RV.C[i][3]; if (k - last[side] < 46 || (c > 0.25 && c < 0.75)) continue; last[side] = k + V.map.noise[1](k, side + 3) * 30;
+      const steep = c >= 0.75, a = RV.beside(i, side, steep ? 0.4 : 5), [X, Z] = V.toKayak(a[0], a[1]), d = Math.hypot(X, Z); if (d < 16 || d > 240) continue;
+      const b = RV.beside(i, side, steep ? -8 : 5.5), f = V.toKayak(b[0] + RV.N[i][1] * (steep ? -4 : 9), b[1] - RV.N[i][0] * (steep ? -4 : 9)), ang = Math.atan2(f[0] - X, f[1] - Z);
+      if (steep) snag(X, Z, ang, 7 + R() * 2.5, 0.28, -0.5); else snag(X, Z, ang, 7 + R() * 3, 0.25, 0.3);
+    }
+    if (parts.length) {
     let n = 0; parts.forEach((g) => { n += g.attributes.position.count; });
     const P3 = new Float32Array(n * 3), N3 = new Float32Array(n * 3); let o = 0;
     for (const g of parts) { P3.set(g.attributes.position.array, o * 3); N3.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P3, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N3, 3));
     groups.bg.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color(0.34, 0.31, 0.28) })));
+    }
   }
 
   // ---- plants: dry grass on the banks, willow whips at the back of the bar, smartweed at the edge, and the hide ----
-  const { pick, lane } = ctx, hideK = ctx.hide || 1;
+  const { pick, lane, inSight } = ctx, hideK = ctx.hide || 1;
   const put = (layer, kind, X, Z, h, y) => ctx.put(layer, kind, X, -Z, h, y); // ctx.put takes three.js z
   const yAt = (X, Z) => Math.max(H(X, Z), 0) - 0.03;
-  // grass fringe along the lip of the cut bank, hanging over the edge
-  for (let i = 0; i < (low ? 1400 : 3200); i++) {
-    const Z = lerp(-110, 240, R()), sl = Math.sqrt(1 + S.slope(S.XR, Z) ** 2), e = 0.9 + Math.pow(R(), 1.6) * 16, X = S.XR(Z) + e * sl;
-    const r = Math.hypot(X, Z); if (r < 5 || r > 260) continue;
-    put('bg', 'bankgrass', X, Z, lerp(0.7, 1.3, R()) * (e < 2 ? 1.2 : 1), yAt(X, Z));
-  }
-  // the sandbar: smartweed and millet in drifts near the water, willow whips at the back, grass on the bank
-  for (let i = 0; i < (low ? 1600 : 3600); i++) {
-    const Z = lerp(-110, 240, R()), sl = Math.sqrt(1 + S.slope(S.XL, Z) ** 2), e = R() * 34, X = S.XL(Z) - e * sl;
-    const r = Math.hypot(X, Z); if (r > 260) continue;
-    const patch = S.n3(X * 0.12, Z * 0.12);
-    if (e < 9) { if (patch < 0.62 || R() < 0.5) continue; put('bg', pick(['smartweed', 'millet', 'sedge']), X, Z, lerp(0.4, 0.9, R()), yAt(X, Z)); }
-    else if (e < 18) put('bg', 'willow', X, Z, lerp(1.6, 3.0, R()), yAt(X, Z));
-    else put('bg', 'bankgrass', X, Z, lerp(0.7, 1.2, R()), yAt(X, Z));
-  }
-  // a few clumps standing in the shallows at the foot of the cut bank
-  for (let i = 0; i < (low ? 120 : 260); i++) {
-    const Z = lerp(-40, 70, R()), X = S.XR(Z) - R() * 1.6;
-    if (Math.hypot(X, Z) < 4 || (Z > 8 && Z < 40 && R() < 0.6)) continue;
-    put(Math.hypot(X, Z) < 8 ? 'fg' : 'bg', pick(['smartweed', 'sedge']), X, Z, lerp(0.6, 1.1, R()), yAt(X, Z));
-  }
+  // grass along the lip of the cut banks, hanging over the edge; on the sandbars, smartweed and millet in drifts
+  // near the water, willow whips at the back and grass on the low bank behind
+  const k0 = low ? 0.45 : 1;
+  S.banks(R, (at, cut) => {
+    const w = V.map.river.bar(cut), p0 = at(4), n = (Math.hypot(p0[0], p0[1]) < 90 ? 34 : 14) * k0;
+    for (let i = 0; i < n; i++) {
+      if (cut > 0.55) {
+        const e = 0.9 + Math.pow(R(), 1.6) * 16, [X, Z] = at(e); if (Math.hypot(X, Z) < 5) continue;
+        put('bg', 'bankgrass', X, Z, lerp(0.7, 1.3, R()) * (e < 2 ? 1.2 : 1), yAt(X, Z)); continue;
+      }
+      const e = R() * (w + 20), [X, Z] = at(e), r = Math.hypot(X, Z); if (r < 9 && e < w) continue;
+      const [mx, my] = V.toMap(X, Z), patch = S.n3(mx * 0.12, my * 0.12);
+      if (e < w - 5) { if (patch < 0.62 || R() < 0.5) continue; put('bg', pick(['smartweed', 'millet', 'sedge']), X, Z, lerp(0.4, 0.9, R()), yAt(X, Z)); }
+      else if (e < w + 4) put('bg', 'willow', X, Z, lerp(1.6, 3.0, R()), yAt(X, Z));
+      else put('bg', 'bankgrass', X, Z, lerp(0.7, 1.2, R()), yAt(X, Z));
+    }
+    // a few clumps standing in the shallows at the foot of the cut bank
+    if (cut > 0.6 && R() < 0.7 * k0) { const [X, Z] = at(-R() * 1.6), r = Math.hypot(X, Z); if (r > 4 && r < 80) put(r < 8 ? 'fg' : 'bg', pick(['smartweed', 'sedge']), X, Z, lerp(0.6, 1.1, R()), yAt(X, Z)); }
+  });
   // the hide: cut willow and dead grass pulled in around the kayak, a lane open over the bow
   const nHide = Math.round((low ? 900 : 1900) * hideK);
   for (let i = 0; i < nHide; i++) {
@@ -519,9 +510,10 @@ export function buildRiver(ctx) {
       if (gz > 6.5 || gz < 1.4) continue;
       if (gz < 4.2 && Math.abs(gx) < 0.75) continue;
       h = lerp(0.32, 0.6, R()) * (0.75 + gz * 0.05); kind = pick(['sedge', 'smartweed']);
-    } else kind = pick(['willow', 'sedge', 'smartweed']);
-    if (gx > 4 && gz > -3) continue; // open water off your right: the hide is on the sandbar side
-    if (gx > 1.5 && gz > -2 && R() < 0.45) continue;
+    } else if (gz > 0 && inSight(gx, gz)) { if (R() < 0.5) continue; h = lerp(0.3, 0.55, R()); kind = pick(['sedge', 'smartweed']); }
+    else kind = pick(['willow', 'sedge', 'smartweed']);
+    const wet = V.water(gx, gz); // the hide hugs the bank; the river side is left open
+    if (wet > 5.5 || (wet > 3 && R() < 0.45)) continue;
     put(r < 8 ? 'fg' : 'bg', kind, gx, gz, h, yAt(gx, gz));
   }
   return S;

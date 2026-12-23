@@ -128,7 +128,7 @@
     const S = D3.SPECIES[sp];
     // decoys from .glb models are read from their files (no paint); if a file can't load, the sculpted decoy stands in
     const src = S && S.glb ? S.load(sex).then(m => Object.assign(S.paint(sex), { model: m }), e => {
-      console.warn('decoy model:', e); const fb = sp + '_sculpt'; if (!D3.SPECIES[fb]) throw e;
+      console.warn('decoy model:', e); const fb = D3.SPECIES[sp + '_sculpt'] ? sp + '_sculpt' : 'decoy_mallard_sculpt'; if (!D3.SPECIES[fb]) throw e;
       return Pool.get(fb, sex, urgent).then(tx => ({ fallback: fb, tx }));
     }) : Pool.get(sp, sex, urgent);
     const p = src.then(tx => {
@@ -177,13 +177,34 @@
   // a hit bird: wings limp and flopping, tail loose, feet out
   function tumblePose(t, ph) {
     const s = Math.sin(t * 9 + ph), c = Math.cos(t * 6.3 + ph * 1.7);
-    return { wing: { elev: 18 + 30 * s, sweep: -6 + 10 * c, twist: 10 * c, fold: 0.35 + 0.15 * s, hElev: -28 + 14 * c, hTwist: 6 * s, camber: 0.7, cup: 0.25 },
+    return { neck: { up: -22 + 14 * s, look: -55 + 25 * c, level: 0.35, turn: 25 * c, len: 1.05 }, wing: { elev: 18 + 30 * s, sweep: -6 + 10 * c, twist: 10 * c, fold: 0.35 + 0.15 * s, hElev: -28 + 14 * c, hTwist: 6 * s, camber: 0.7, cup: 0.25 },
       body: { bob: 0, pitch: 0, roll: 0 }, tail: { spread: 0.6, pitch: 8 * s }, feet: 1, legAng: 40 + 25 * c, footAng: -30 };
   }
   // dead on the water: wings spread flat on the surface (the bird itself is tipped on its side or belly-up)
   function floatPose(t, ph) {
-    return { wing: { elev: -1, sweep: -6, twist: 0, fold: 0.22, hElev: 3, hTwist: 0, camber: 0.4, cup: 0 },
+    return { neck: { up: 0, upFlipped: -34, look: 0, level: 0, turn: 22 * Math.sin(ph * 5), len: 1.05 }, wing: { elev: -1, sweep: -6, twist: 0, fold: 0.22, hElev: 3, hTwist: 0, camber: 0.4, cup: 0 },
       body: { bob: 0.2 * Math.sin(t * 1.3 + ph), pitch: 0, roll: 0 }, tail: { spread: 0.5, pitch: 4 }, feet: 0, legAng: 30, footAng: -75 };
+  }
+  // sitting on the water: wings folded, neck up, looking around. o.alert 0 (relaxed, neck tucked down) .. 1 (nervous, neck stretched)
+  const SWIM_CLIP = -4.1; // where the water cuts the bird (o.clipY)
+  function swimPose(t, ph, o) {
+    const al = o && o.alert != null ? o.alert : 0.3, look = Math.sin(t * 0.37 + ph) + 0.6 * Math.sin(t * 0.83 + ph * 2.1);
+    return { folded: true, neck: { up: 58 + 20 * al, look: -5 + 5 * al, level: 1, turn: 26 * look * (0.4 + 0.6 * al), len: 0.8 + 0.6 * al },
+      wing: restPose.wing, body: { bob: 0.18 * Math.sin(t * 1.5 + ph), pitch: 2.5, roll: 0 }, tail: { spread: 0.14, pitch: -7 }, feet: 0, legAng: 30, footAng: -75 };
+  }
+  // coming in to the water. k: 0 cupped and gliding .. 0.6 reared up and back-pedalling .. 1 feet skiing in
+  function landPose(k, t, ph) {
+    const cup = D3.pose('cupped', 0, { t: t + (ph || 0) }), flare = D3.pose('land', t * 7.5 + (ph || 0), { t });
+    const s = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    const p = D3.blendPose(cup, flare, s(k / 0.5)), e = s((k - 0.7) / 0.3); // e: settling, body coming back down
+    p.body.pitch += (20 - p.body.pitch) * e; p.legAng += (-30 - p.legAng) * e; p.feet = 1;
+    p.neck.up += 22 * e; return p;
+  }
+  // springing off the water: near vertical at first, hard wingbeats. k: 0 leaving the water .. 1 flying
+  function jumpPose(k, t, ph) {
+    const f = 1 - Math.max(0, Math.min(1, k)), p = D3.pose('flap', t * 8 + (ph || 0), { t, top: 62, bot: -48 });
+    p.body.pitch += 48 * f; p.wing.twist += 16 * f; p.wing.sweep += 8 * f; p.tail.spread += 0.6 * f; p.neck = { up: 6 * f + 3, look: 14 * f - 3, level: 1, turn: 0, len: 1 + 0.12 * f };
+    p.feet = f > 0.3 ? 1 : 0; p.legAng = 45; return p;
   }
   const restPose = { wing: { elev: 0, sweep: 0, twist: 0, fold: 0, hElev: 0, hTwist: 0, camber: 1, cup: 0 }, body: { bob: 0, pitch: 0, roll: 0 }, tail: { spread: 0.12, pitch: 6 }, feet: 0, legAng: 30, footAng: -75 };
 
@@ -192,14 +213,14 @@
   // ---------------------------------------------------------------------
   // dawn: the sun is just up off to the right (the glow in the backdrop) and climbs through the hunt,
   // so the birds start dim and warm and brighten as the morning goes on
-  function lightFor(sky, progress) {
-    if (sky === 'overcast') return D3.lightAt(14, true, 150);
-    if (sky === 'clear') return D3.lightAt(30, false, 145);
-    return D3.lightAt(4 + 12 * (progress || 0), false, 105);
+  function lightFor(sky, progress, turn = 0) { // turn: degrees the sun has moved round you, clockwise
+    if (sky === 'overcast') return D3.lightAt(14, true, 150 + turn);
+    if (sky === 'clear') return D3.lightAt(30, false, 145 + turn);
+    return D3.lightAt(4 + 12 * (progress || 0), false, 105 + turn);
   }
 
   const lin = c => c.map(v => Math.pow(v / 255, 2.2));
   const DEG = Math.PI / 180;
 
-  G.Birds3D = { Pool, Flock, flyPose, tumblePose, floatPose, restPose, lightFor, lin, DEG, TEXK };
+  G.Birds3D = { Pool, Flock, flyPose, tumblePose, floatPose, swimPose, landPose, jumpPose, SWIM_CLIP, restPose, lightFor, lin, DEG, TEXK };
 })(window);

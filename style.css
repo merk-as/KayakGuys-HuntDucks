@@ -46,6 +46,12 @@ canvas#under, canvas#birds, canvas#fg3, canvas#fg { pointer-events: none; }
 #reloadBtn.full { opacity: 0.5; }
 #reloadBtn.blocked { opacity: 0.8; border-color: rgba(255,107,91,0.75); color: #ffb3a8; }
 #reloadBtn.nudge { animation: rnudge .5s ease-in-out 2; }
+/* the duck call sits over the reload button, clear of the retrieve buttons */
+#callBtn { font-family: 'KGHead', Impact, sans-serif; position: absolute; right: 8px; bottom: calc(var(--safe-b) + 134px); display: none; pointer-events: auto; width: 72px; height: 72px; min-width: 0; padding: 0; border-radius: 50%;
+  background: rgba(12,18,14,0.74); color: #f4f1ea; border: 2px solid rgba(255,255,255,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.4); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; text-transform: uppercase; }
+#callBtn .ico { display: block; font-size: 24px; line-height: 1; margin-top: 4px; }
+#callBtn .txt { display: block; font-size: 10.5px; line-height: 1.05; letter-spacing: .04em; font-weight: 700; margin-top: 4px; }
+#callBtn.on { background: rgba(232,176,32,0.92); color: #1a1406; border-color: var(--gold); transform: scale(1.08); }
 @keyframes rnudge { 0%,100% { transform: none; } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 
 /* toasts + call-it */
@@ -140,4 +146,34 @@ input[type=range] { width: 140px; accent-color: var(--kg-olive); }
   #ovTitle .logo { width: 30%; max-width: 150px; }
   #ovTitle h1.head { font-size: 30px; }
   #toasts { top: calc(var(--safe-t) + 78px); }
+}
+
+/* the decoy spread screen: a map you move decoys around on, with the tools under it (beside it when wide) */
+#ovSpread { padding-bottom: calc(var(--safe-b) + 12px); overflow: hidden; }
+#ovSpread .spread { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+#ovSpread .map { flex: 1; min-height: 0; position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--kg-line); }
+#spreadMap { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#ovSpread .steps { display: flex; gap: 6px; } #ovSpread .steps button { width: auto; height: 44px; padding: 0 12px; font-size: 14px; background: var(--kg-card); color: var(--kg-ink); box-shadow: inset 0 0 0 1px var(--kg-line); } #ovSpread .steps button.on { background: var(--kg-olive); color: var(--kg-paper); }
+#ovSpread[data-step="kayak"] .tools > :not(#sRead):not(.forK), #ovSpread[data-step="decoys"] .forK { display: none; }
+#ovSpread .srow.forK button { flex: 1; height: 44px; padding: 0 8px; font-size: 14px; }
+#ovSpread[data-step="kayak"] #sRead { height: 4.1em; }
+#ovSpread .tools { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+#sRead { font-size: 14px; line-height: 1.35; height: 5.5em; padding: 2px 2px 2px 11px; border-left: 4px solid var(--kg-sage); }
+#sRead.t-good { border-color: var(--good); } #sRead.t-ok { border-color: var(--gold); } #sRead.t-bad { border-color: var(--bad); }
+.chips { display: flex; gap: 6px; }
+.chips button { flex: 1 1 auto; width: auto; min-width: 0; padding: 0 5px; height: 44px; font-size: 12.5px; white-space: nowrap; letter-spacing: 0; text-transform: none; border-radius: 10px; }
+.chips button.on { background: var(--kg-olive); color: var(--kg-paper); }
+#sHint { font-size: 13.5px; }
+.srow { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.step { display: flex; align-items: center; gap: 8px; flex: none; } .step b { min-width: 1.5em; text-align: center; font-size: 17px; }
+.step button { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+.kinds { display: flex; gap: 6px; overflow-x: auto; touch-action: pan-x; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+.kinds button { flex: none; width: 100px; height: 80px; /* the same for every name, so the map above never changes size */ padding: 5px 4px 6px; font-family: 'KGText', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 0; text-transform: none; background: var(--kg-card); color: var(--kg-ink); box-shadow: inset 0 0 0 1px var(--kg-line); border-radius: 10px; }
+.kinds button.on { box-shadow: inset 0 0 0 2px var(--kg-olive); background: var(--kg-sage-l); }
+.kinds .thumb { width: 100%; height: 34px; object-fit: contain; display: block; }
+@media (min-aspect-ratio: 1/1) {
+  #ovSpread > * { max-width: 980px; }
+  #ovSpread .spread { flex-direction: row; gap: 16px; }
+  #ovSpread .tools { flex: 0 0 min(340px, 42%); overflow-y: auto; }
+  #ovSpread .chips { flex-wrap: wrap; } #ovSpread .chips button { flex-basis: 30%; }
 }

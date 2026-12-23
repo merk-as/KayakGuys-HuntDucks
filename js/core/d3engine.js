@@ -3261,11 +3261,12 @@
 
 /* Decoys from real 3D models (glTF binary, .glb), exported from Blender.
  * What the loader expects (and what Blender's glTF export gives with these settings): one mesh, one
- * primitive, POSITION + NORMAL + COLOR_0 (vertex paint) + 16-bit indices, metres, Y up, bill toward +X,
- * the flat bottom at y = 0. The paint is in the vertex colours (linear, as glTF stores them) and the
- * vertices are split where the paint changes, so the exported normals are used as they are.
- * No texture painting is needed, so these load straight from the file instead of going to the paint workers.
- * To change a decoy: re-export it from Blender over the .glb in models/decoys/ and bump ?v= in index.html. */
+ * primitive, POSITION + NORMAL + 16-bit indices, metres, Y up, bill toward +X, the flat bottom at y = 0.
+ * The paint is either vertex colours (COLOR_0, linear, as glTF stores them) or, for the feathered decoys,
+ * TEXCOORD_0 plus two pictures next to the .glb: the paint, and a relief sheet (red = height of the carved
+ * feathers, green = gloss). Both sides of a decoy share the same half of the sheet.
+ * Nothing is painted in the browser, so these load straight from files instead of going to the paint workers.
+ * To change a decoy: replace its files in models/decoys/ and bump DECOY_V below (and ?v= in index.html). */
 (function (G) {
   'use strict';
   const D3 = G.D3;
@@ -3284,7 +3285,7 @@
       if (bv.byteStride && bv.byteStride !== n * T.BYTES_PER_ELEMENT) throw new Error('interleaved .glb not supported');
       return { a: new T(buf.slice(start, start + ac.count * n * T.BYTES_PER_ELEMENT)), n, norm: !!ac.normalized, T };
     };
-    const P = read(A.POSITION).a, N = read(A.NORMAL).a, C = A.COLOR_0 != null ? read(A.COLOR_0) : null, I = read(prim.indices).a;
+    const P = read(A.POSITION).a, N = read(A.NORMAL).a, C = A.COLOR_0 != null ? read(A.COLOR_0) : null, T = A.TEXCOORD_0 != null ? read(A.TEXCOORD_0).a : null, I = read(prim.indices).a;
     const cnt = P.length / 3, sink = opt.sink == null ? 3.5 : opt.sink;
     let x0 = 1e9, x1 = -1e9;
     const pos = new Float32Array(cnt * 3), col = new Float32Array(cnt * 3);
@@ -3298,29 +3299,63 @@
       }
     }
     if (I.length && cnt > 65535) throw new Error('decoy model too big for 16-bit indices');
-    return { pos, nor: new Float32Array(N), col, uv: new Float32Array(cnt * 2), idx: I instanceof Uint16Array ? I : new Uint16Array(I), len: x1 - x0 };
+    return { pos, nor: new Float32Array(N), col, uv: T || new Float32Array(cnt * 2), idx: I instanceof Uint16Array ? I : new Uint16Array(I), len: x1 - x0 };
   };
+  // read a picture's pixels
+  async function pixels(url) {
+    const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status);
+    const bmp = await createImageBitmap(await r.blob());
+    const w = bmp.width, h = bmp.height;
+    const cv = G.document.createElement('canvas'); cv.width = w; cv.height = h;
+    const c2 = cv.getContext('2d', { willReadFrequently: true }); c2.drawImage(bmp, 0, 0); if (bmp.close) bmp.close();
+    return { w, h, px: c2.getImageData(0, 0, w, h).data };
+  }
+  // paint + relief sheet -> the two textures the renderer uses
+  async function sheet(paintUrl, reliefUrl) {
+    const [a, m] = await Promise.all([pixels(paintUrl), pixels(reliefUrl)]);
+    if (a.w !== m.w || a.h !== m.h) throw new Error('decoy paint and relief must be the same size: ' + paintUrl);
+    const mat = new Uint8Array(a.px.length);
+    for (let i = 0; i < mat.length; i += 4) { mat[i + 1] = m.px[i + 1]; mat[i + 3] = m.px[i]; }
+    return { w: a.w, h: a.h, alb: new Uint8Array(a.px.buffer), mat };
+  }
   // a decoy species drawn from .glb files, one per sex: { drake: url, hen: url }
+  // def.sheets (optional): { drake: [paint url, relief url], hen: [...] }
   D3.defineModel = function (id, def) {
     const S = {
-      id, glb: def.files, sink: def.sink, gloss: def.gloss == null ? 0.25 : def.gloss, sizeIn: def.sizeIn || 18, modelLen: def.modelLen,
-      shoulder: [0, -50, 0], hip: [0, 0, 0], wingTex: { r0: 0, r1: 1 }, noTail: true, bump: 0,
+      id, glb: def.files, sheets: def.sheets, sink: def.sink, gloss: def.gloss == null ? 0.25 : def.gloss, sizeIn: def.sizeIn || 18, modelLen: def.modelLen,
+      shoulder: [0, -50, 0], hip: [0, 0, 0], wingTex: { r0: 0, r1: 1 }, noTail: true, bump: def.bump || 0,
       wingOutlines: () => [], body: null, bill: null, meshes: {},
     };
     S.paint = () => ({ iriBody: [[0, 0, 0], [0, 0, 0]], iriWing: [[0, 0, 0], [0, 0, 0]] });
     // fetch and read the model for one sex (main thread only)
     S.load = function (sex) {
       if (S.meshes[sex]) return S.meshes[sex];
-      const url = new URL(S.glb[sex], (G.document && G.document.baseURI) || G.location.href).href;
-      return (S.meshes[sex] = fetch(url).then(r => { if (!r.ok) throw new Error(url + ': ' + r.status); return r.arrayBuffer(); })
-        .then(b => D3.parseGLB(b, { sink: S.sink }), e => { delete S.meshes[sex]; throw e; }));
+      const full = u => new URL(u, (G.document && G.document.baseURI) || G.location.href).href, url = full(S.glb[sex]), sh = def.sheets && def.sheets[sex];
+      const mesh = fetch(url).then(r => { if (!r.ok) throw new Error(url + ': ' + r.status); return r.arrayBuffer(); }).then(b => D3.parseGLB(b, { sink: S.sink }));
+      return (S.meshes[sex] = Promise.all([mesh, sh ? sheet(full(sh[0]), full(sh[1])) : null])
+        .then(([m, t]) => { if (t) { m.sheet = t; delete S.meshes[sex]; } return m; }, e => { delete S.meshes[sex]; throw e; })); // the pixels are big: keep them on the GPU only
     };
     D3.SPECIES[id] = S;
     return S;
   };
-  // Marcus's mallard decoys: 40 cm (16 in) long. The game sizes every decoy by its modelLen, the same as the sculpted ones.
-  D3.defineModel('decoy_mallard', {
-    files: { drake: 'models/decoys/mallard_drake_decoy.glb?v=2026121603', hen: 'models/decoys/mallard_hen_decoy.glb?v=2026121603' },
-    modelLen: 40, sink: 3.5, gloss: 0.25,
-  });
+  /* Marcus's feathered decoys. All of them start from his Blender teal (teal_decoy_v3): the same carved back,
+   * wings and tail, reshaped for each species' head, bill, neck and tail. len is the model's length in cm; on the
+   * water the game sizes each decoy by its species' sizeIn (js/data/species.js), so teal sit smaller than mallards.
+   * own: the drake and hen have their own meshes (the pintail's sprig, the mallard's curl). */
+  const DECOY_V = '?v=2026122202', DIR = 'models/decoys/';
+  const feathered = (sp, len, o) => {
+    const f = n => DIR + n + DECOY_V, own = o && o.own;
+    D3.defineModel('decoy_' + sp, {
+      files: { drake: f(sp + (own ? '_drake' : '') + '_decoy.glb'), hen: f(sp + (own ? '_hen' : '') + '_decoy.glb') },
+      sheets: { drake: [f(sp + '_drake.webp'), f(((o && o.relief) || 'relief_drake') + '.webp')], hen: [f(sp + '_hen.webp'), f('relief_hen.webp')] },
+      modelLen: len, sink: len * 0.065, gloss: 0.1, bump: 0.05,
+    });
+  };
+  feathered('mallard', 40, { own: true });
+  feathered('gadwall', 37);
+  feathered('green_winged_teal', 29, { relief: 'relief_teal' });
+  feathered('blue_winged_teal', 31);
+  feathered('northern_pintail', 43, { own: true });
+  feathered('american_wigeon', 36);
+  feathered('northern_shoveler', 37);
 })(window);
