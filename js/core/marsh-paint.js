@@ -51,6 +51,7 @@
         const l = (0.72 + 0.42 * (1 - smooth(0.15, 0.95, f))) * (0.86 + 0.28 * lump(x, y)), q = mix([190, 164, 104], [150, 128, 78], n1(x / 30, y / 30)); return [q[0] * l, q[1] * l, q[2] * l];
       };
     }
+    if (M.tree) return timberColours(M, lump);
     if (M.river) return riverColours(M, k, lit, lump);
     if (M.open) return (x, y) => {
       const w = M.water(x, y); if (w <= 0) return cover(x, y, w);
@@ -62,6 +63,24 @@
       const w = M.water(x, y); if (w <= 0) return cover(x, y, w);
       const q = water(x, y, w), em = smooth(3.4, 0, w) * smooth(0.5, 0.72, n3(x / 1.3, y / 1.3)); // smartweed and stems standing in the shallows
       return em > 0 ? mix(q, cover(x, y, 0), em * 0.8) : q;
+    };
+  }
+
+  // flooded timber: dark water with bare crowns standing over it, and an open hole
+  function timberColours(M, lump) {
+    const [n1, n2, n3] = M.noise, C = M.TREE;
+    return (x, y) => {
+      const w = M.water(x, y), m = 0.92 + 0.16 * n1(x / 19, y / 19), deep = mix([84, 82, 66], [54, 70, 72], smooth(-4, 6, w)); let col = [deep[0] * m, deep[1] * m, deep[2] * m];
+      if (w > 12) return col;
+      let best = null, shade = 1; const ci = Math.floor(x / C), cj = Math.floor(y / C);
+      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+        const t = M.tree(i, j); if (!t) continue; const r = 2.6 + t.k * 1.7, d = Math.hypot(x - t.x, y - t.y) + (n3(x / 1.5, y / 1.5) - 0.5) * 2.6;
+        if (d < r && (!best || d / r < best.d)) best = { d: d / r, l: ((y - t.y) - (x - t.x)) / r };
+        if (Math.hypot(x - t.x - 2.8, y - t.y + 2.8) < r) shade = 0.7;
+      }
+      col = [col[0] * shade, col[1] * shade, col[2] * shade];
+      if (best) { const li = 1 + best.l * 0.22, b = mix([142, 128, 110], [100, 88, 74], lump(x, y)); col = mix([b[0] * li, b[1] * li, b[2] * li], col, smooth(0.55, 1, best.d) * 0.55 + 0.22 * n2(x, y)); }
+      return col;
     };
   }
 

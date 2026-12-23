@@ -24,6 +24,7 @@ js/core/            the game itself (rules, scoring, shooting, retrieving), the 
                     each hunt's map from above (marsh-map.js) and how it is drawn (marsh-paint.js)
 js/vendor/          three.js
 tools/spread-sim.mjs  flies seeded hunts over different spreads, to tune how ducks react
+models/             the decoys, and Mac the retriever
 tools/check.mjs     checks everything; run it before every pull request
 tools/flight-sim.mjs  flies flocks without a browser, for tuning how the ducks behave
 images/ icons/ fonts/
@@ -61,7 +62,7 @@ Every pull request gets its own preview link, so changes can be played before th
 
 ## Privacy
 
-The game has no accounts and no ads. Best scores and settings stay in your browser (local storage). Like
+The game has no accounts and no ads. Best scores, unlocks and settings stay in your browser (local storage). Like
 kayakguys.com, the page uses Google Analytics to count visits, and links to Kayak Guys articles carry UTM tags
 so we can see which ones players read.
 

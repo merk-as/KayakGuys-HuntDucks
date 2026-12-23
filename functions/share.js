@@ -14,6 +14,9 @@ const HUNTS = {
   slough: { name: 'River Slough', image: 'slough.jpg' },
   field: { name: 'Flooded Field', image: 'field.jpg' },
   ice: { name: 'Ice Edge', image: 'ice.jpg' },
+  timber: { name: 'Flooded Timber', image: 'timber.jpg' },
+  fog: { name: 'Socked In', image: 'fog.jpg' },
+  first: { name: 'Shooting Light', image: 'first.jpg' },
 };
 const GENERAL_IMAGE = 'general.jpg';
 

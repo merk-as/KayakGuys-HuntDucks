@@ -42,6 +42,7 @@
   // ---------------------------------------------------------------------
   /* env: { wind: [x, z] the way the wind blows, hole: { X, Z }, decoys: [{X, Z}], from: 'sides' | 'ahead',
    *        climb, bend, channel, eye, water: (X, Z) => true on open water, course: the river's line from the map,
+   *        over: how high the treetops round the hole are (flooded timber),
    *        draw: how much they like the spread, 0..1 (js/core/spread.js; a good one is about 0.85),
    *        match: true when there are decoys of their own kind out, shy: how jumpy they are close to the blind } */
   function makePlace(env) {
@@ -65,7 +66,7 @@
       let d = 1e9; for (let i = 0; i < P.course.length - 1; i++) d = Math.min(d, segDist(x, z, P.course[i], P.course[i + 1]));
       return lerp(2.2, P.climb - 2, smooth(13, 30, d));
     }
-    return lerp(2, 5, smooth(28, 45, Math.hypot(x - P.hole.X, z - P.hole.Z)));
+    return lerp(2, P.over || 5, smooth(P.over ? 24 : 28, 45, Math.hypot(x - P.hole.X, z - P.hole.Z)));
   }
 
   // ---------------------------------------------------------------------
@@ -90,7 +91,7 @@
 
   // the last leg: into the wind, down to the open hole in the decoys
   function finalPts(P, v, from) {
-    const out = [], slope = P.river ? 0.25 : 0.19;
+    const out = [], slope = P.river ? 0.25 : P.over ? 0.32 : 0.19; // steeper when they have to drop in through the trees
     for (const along of [from, from * 0.72, from * 0.45, 26, 16, 8, 0]) {
       if (along > from) continue;
       out.push({ x: P.hole.X + P.W[0] * along, z: P.hole.Z + P.W[1] * along, y: 2 + P.eye + along * slope, v: along > 40 ? 10 * v : lerp(5.4, 10 * v, along / 40), tag: 'final' });

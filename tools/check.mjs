@@ -58,7 +58,7 @@ const sandbox = { window: {}, console, Math, JSON, Object, Array, Set, Map, Floa
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 const load = (f) => { try { vm.runInContext(`(function(window){${read(f)}\n})(window);`, sandbox, { filename: f }); } catch (e) { err(`${f} failed to load: ${e.message}`); } };
-for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/data/articles.js', 'js/core/d3engine.js', 'js/core/marsh-map.js']) load(f);
+for (const f of ['js/data/species.js', 'js/data/confusion.js', 'js/data/thumbs.js', 'js/data/articles.js', 'js/core/d3engine.js', 'js/core/marsh-map.js', 'js/core/dog.js']) load(f);
 for (const f of huntFiles) load(`js/hunts/${f}`);
 const W = sandbox.window;
 const SPECIES = W.SPECIES || [], SP = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
@@ -103,12 +103,14 @@ for (const h of HUNTS) {
   if (!h.id || typeof h.id !== 'string') err(`${where} needs an id`);
   else if (ids.has(h.id)) err(`${where}: the id is used by another hunt`); else ids.add(h.id);
   for (const k of ['name', 'sub', 'tip']) if (typeof h[k] !== 'string' || !h[k].trim()) err(`${where} needs "${k}" (text)`);
-  if (!['dawn', 'clear', 'overcast'].includes(h.sky)) err(`${where}: sky must be dawn, clear or overcast`);
+  if (!['dawn', 'clear', 'overcast', 'first', 'fog'].includes(h.sky)) err(`${where}: sky must be dawn, clear, overcast, first or fog`);
+  if (h.unlock != null && !(Number.isInteger(h.unlock) && h.unlock > 0 && h.unlock <= 1300)) err(`${where}: unlock must be a whole number from 1 to 1300 (a score players can reach)`);
   if (h.flight != null) { // optional: where the birds come from
     const fl = h.flight;
     if (typeof fl !== 'object') err(`${where}: flight must be an object`);
     else {
       if (fl.from != null && !['sides', 'ahead'].includes(fl.from)) err(`${where}: flight.from must be sides or ahead`);
+      if (fl.over != null && !(fl.over >= 5 && fl.over <= 30)) err(`${where}: flight.over must be between 5 and 30 (yards)`);
       if (fl.climb != null && !(fl.climb >= 8 && fl.climb <= 40)) err(`${where}: flight.climb must be between 8 and 40 (yards)`);
       if (fl.bend != null && ![-1, 1].includes(fl.bend)) err(`${where}: flight.bend must be -1 (the river bends left) or 1 (right)`);
       if (fl.channel != null && !(fl.channel >= 0 && fl.channel <= 1)) err(`${where}: flight.channel must be between 0 and 1`);

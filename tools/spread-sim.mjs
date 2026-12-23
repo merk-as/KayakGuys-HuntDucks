@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), N = +process.argv[2] || 12, only = process.argv[3] || '';
 const window = {}; const box = vm.createContext({ window, Math, console });
-for (const f of ['js/data/species.js', 'js/core/flight.js', 'js/core/marsh-map.js', 'js/core/spread.js', 'js/hunts/opening-morning.js', 'js/hunts/river-slough.js', 'js/hunts/september-teal.js', 'js/hunts/big-water.js', 'js/hunts/flooded-field.js', 'js/hunts/ice-edge.js']) vm.runInContext(readFileSync(join(root, f), 'utf8'), box, { filename: f });
+for (const f of ['js/data/species.js', 'js/core/flight.js', 'js/core/marsh-map.js', 'js/core/spread.js', 'js/hunts/opening-morning.js', 'js/hunts/river-slough.js', 'js/hunts/september-teal.js', 'js/hunts/big-water.js', 'js/hunts/flooded-field.js', 'js/hunts/ice-edge.js', 'js/hunts/flooded-timber.js', 'js/hunts/socked-in.js', 'js/hunts/shooting-light.js']) vm.runInContext(readFileSync(join(root, f), 'utf8'), box, { filename: f });
 const MM = window.MarshMap, S = window.Spread, F = window.Flight, SP = Object.fromEntries(window.SPECIES.map((s) => [s.id, s]));
 const lerp = (a, b, t) => a + (b - a) * t;
 const rng = (a) => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -23,7 +23,7 @@ function hunt(h, V, wind, spread, seed, shy) {
       const [a, b] = sp.flight.flock || [2, 6], n = Math.max(1, Math.min(7, Math.round(lerp(a, Math.min(b, sp.group === 'teal' ? 7 : 5), r()))));
       const birds = Array.from({ length: n }, () => ({ birdId: true, alive: true, ph: r() * 10 })), o = { near: false, spook: false, land: false }; out.flocks++;
       const hole = R ? S.pickHole(R, r) : V.mid;
-      const place = F.makePlace({ wind: [wind.x, wind.z], hole, decoys: spread || [], from: fl.from || 'sides', climb: fl.climb || 24, bend: fl.bend || -1, channel: fl.channel == null ? 0.5 : fl.channel, eye: 1.3, course: V.course, water: V.onWater, draw: R ? R.draw : undefined, shy: R ? shy : 0 });
+      const place = F.makePlace({ wind: [wind.x, wind.z], hole, decoys: spread || [], from: fl.from || 'sides', climb: fl.climb || 24, bend: fl.bend || -1, over: fl.over || 0, channel: fl.channel == null ? 0.5 : fl.channel, eye: 1.3, course: V.course, water: V.onWater, draw: R ? R.draw : undefined, shy: R ? shy : 0 });
       const f = new F.Flight({ place, sp, birds, kind, side, r, on: (w) => { if (w === 'spook') o.spook = true; if (w === 'touch') o.land = true; } });
       if (now < 12) for (let k = now < 4 ? 9 : 5; k > 0; k--) f.update(1);
       up.push({ f, birds, o });

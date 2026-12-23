@@ -128,6 +128,7 @@
     const S = D3.SPECIES[sp];
     // decoys from .glb models are read from their files (no paint); if a file can't load, the sculpted decoy stands in
     const src = S && S.glb ? S.load(sex).then(m => Object.assign(S.paint(sex), { model: m }), e => {
+      if (S.noStandIn) throw e; // a decoy can't stand in for the dog
       console.warn('decoy model:', e); const fb = D3.SPECIES[sp + '_sculpt'] ? sp + '_sculpt' : 'decoy_mallard_sculpt'; if (!D3.SPECIES[fb]) throw e;
       return Pool.get(fb, sex, urgent).then(tx => ({ fallback: fb, tx }));
     }) : Pool.get(sp, sex, urgent);
@@ -214,6 +215,8 @@
   // dawn: the sun is just up off to the right (the glow in the backdrop) and climbs through the hunt,
   // so the birds start dim and warm and brighten as the morning goes on
   function lightFor(sky, progress, turn = 0) { // turn: degrees the sun has moved round you, clockwise
+    if (sky === 'first') return D3.lightAt(-3.6 + 8.6 * Math.pow(progress || 0, 1.15), false, 60 + turn); // before sunrise: shapes first, then color
+    if (sky === 'fog') return D3.lightAt(12, true, 150 + turn);
     if (sky === 'overcast') return D3.lightAt(14, true, 150 + turn);
     if (sky === 'clear') return D3.lightAt(30, false, 145 + turn);
     return D3.lightAt(4 + 12 * (progress || 0), false, 105 + turn);

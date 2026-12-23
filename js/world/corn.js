@@ -448,7 +448,7 @@ function makeHole(V) {
 }
 
 export function buildCornField(env) {
-  const { R, low, bg, fg, sway, mips, renderer, light, view: V, inSight } = env, hole = makeHole(V);
+  const { R, low, bg, fg, sway, mips, renderer, light, view: V, inSight, byDog } = env, hole = makeHole(V);
   // the rows run one way across the whole field, whichever way the kayak points: a is across the rows, b along them
   const turn = V.map.rows - V.pose.h, ct = Math.cos(turn), st = Math.sin(turn), rowX = (a, b) => a * ct + b * st, rowZ = (a, b) => b * ct - a * st, rowRy = -turn;
   const atlas = makeCornAtlas(mips);
@@ -464,7 +464,7 @@ export function buildCornField(env) {
   // the same plants with fewer polygons, for anything more than a few yards off
   for (const k of ['broken', 'stub', 'lodged']) lib[k + 'Far'] = lib[k].map((_, i) => cornPlantGeo({ broken: 2000, stub: 3000, lodged: 4000 }[k] + i * { broken: 17, stub: 13, lodged: 7 }[k], k, true));
   const spots = { fg: {}, bg: {} }; // layer -> kind -> [[x, z, ry, s, shade]] (three coordinates)
-  const put3 = (layer, kind, X, Z, ry, s, sh) => { ((spots[layer][kind] = spots[layer][kind] || [])).push([X, -Z, ry, s, sh]); };
+  const put3 = (layer, kind, X, Z, ry, s, sh) => { const q = byDog(X, Z); if (q > 1) return; if (q) layer = 'bg'; ((spots[layer][kind] = spots[layer][kind] || [])).push([X, -Z, ry, s, sh]); };
   const cards = { fg: { standing: [], broken: [] }, bg: { standing: [], broken: [] } };
   const near3D = low ? 3.6 : 5.6;
   const cornRow = 0.84;
@@ -485,7 +485,7 @@ export function buildCornField(env) {
       if (d > 80) continue;
       const ry = rowRy + Math.PI / 2 + (R() - 0.5) * 1.2, sc = 0.92 + R() * 0.16, sh = (0.8 + R() * 0.26) * lerp(1, 0.55, clamp(depth / 3, 0, 1)); // darker deeper in, where the light doesn't reach
       if (d < near3D) put3('fg', 'standing', X, Z, ry, sc, sh);
-      else cards[d < 9 ? 'fg' : 'bg'].standing.push([X, -Z, sc, sh]);
+      else if (byDog(X, Z) < 2) cards[d < 9 && !byDog(X, Z) ? 'fg' : 'bg'].standing.push([X, -Z, sc, sh]); // nothing between you and Mac
     }
   }
   // inside the hole: combine stubble in the same rows, broken and flattened stalks, and litter

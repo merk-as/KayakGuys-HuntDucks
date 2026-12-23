@@ -12,8 +12,9 @@
  * Z straight ahead from the blind. three.js looks down -z, so game Z maps to three -z.
  */
 import * as THREE from 'three';
-import { buildCornField } from './corn.js?v=2026122220';
-import { buildRiver, willowCard } from './river.js?v=2026122220';
+import { buildCornField } from './corn.js?v=2026122301';
+import { buildRiver, willowCard } from './river.js?v=2026122301';
+import { buildTimber } from './timber.js?v=2026122301';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -42,6 +43,18 @@ const PAL = {
     mist: [180, 182, 178], marsh: [84, 84, 58], deep: [30, 34, 34], glitter: null,
     hillFar: [130, 132, 132], gA: [72, 80, 42], gB: [140, 122, 80], gC: [22, 26, 16], mixG: 0.4,
     sunCol: [200, 202, 204], amb: 1.15, sunI: 0.35 },
+  // half an hour before sunrise: deep blue overhead, a band of color where the sun will be. W3.progress brightens it
+  first: { zen: [20, 28, 54], mid: [56, 62, 98], hz: [206, 122, 92], glow: [250, 168, 108], sun: { az: 0.2, el: -0.03 },
+    cloudLit: [104, 70, 88], cloudDark: [30, 35, 58], cover: 0.46,
+    mist: [104, 88, 104], marsh: [96, 86, 68], deep: [12, 16, 26], glitter: null,
+    hillFar: [56, 54, 72], gA: [84, 88, 52], gB: [150, 124, 84], gC: [30, 30, 22], mixG: 0.6,
+    sunCol: [255, 176, 130], amb: 0.62, sunI: 0.2 },
+  // thick fog: the same soft gray in every direction
+  fog: { zen: [186, 191, 194], mid: [194, 198, 199], hz: [198, 201, 201], glow: null, sun: { az: 0.3, el: 0.55 },
+    cloudLit: [204, 206, 206], cloudDark: [186, 189, 191], cover: 0.12,
+    mist: [198, 201, 201], marsh: [92, 92, 70], deep: [58, 64, 64], glitter: null,
+    hillFar: [198, 201, 201], gA: [80, 88, 54], gB: [140, 124, 88], gC: [34, 38, 28], mixG: 0.5,
+    sunCol: [200, 202, 204], amb: 1.1, sunI: 0.15 },
 };
 
 
@@ -485,13 +498,15 @@ W3.init = function (bgCanvas, fgCanvas, opts = {}) {
 //   plants: { smartweed, sedge, millet, bulrush, cattail, stubble }, hide: 1, ice: 0..1, snow: 0..1, snowfall: 0..1 }
 // V: the hunt's map seen from the kayak (MarshMap.view). keep: spots { X, Z } the hunter needs to see (the decoys and
 // where the ducks land), so tall cover close to the kayak is cut down in front of them.
-W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
+// dog: { X, Z } where Mac's stand is, or null. Cover is kept off it.
+W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = [], dog = null) {
   if (!V) { const M = window.MarshMap.make({ id: 'plain', scene: sceneCfg || {} }); V = window.MarshMap.view(M, M.spots[0]); }
   skyName = PAL[name] ? name : 'dawn';
   // the sun stays put over the map: the palette gives it as seen from the first spot, so turning the kayak turns it
   P = Object.assign({}, PAL[skyName], { sun: { az: PAL[skyName].sun.az + V.map.spots[0].h - V.pose.h, el: PAL[skyName].sun.el } });
   const SC = Object.assign({ water: 'marsh' }, sceneCfg || {});
   const snow = clamp(SC.snow || 0, 0, 1), ice = clamp(SC.ice || 0, 0, 1);
+  const timber = !!SC.timber; // hardwoods standing in the water round the hole (timber.js)
   const river = SC.water === 'river'; // a shallow sandy river with banks and timber (river.js) instead of the marsh
   for (const k in groups) { disposeGroup(groups[k]); }
   groups = { bg: new THREE.Group(), fg: new THREE.Group() };
@@ -508,8 +523,8 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   const skyU = { uZen: { value: v3(P.zen) }, uMid: { value: v3(P.mid) }, uHz: { value: v3(P.hz) }, uGlow: { value: v3(P.glow || [0, 0, 0]) }, uHasGlow: { value: P.glow ? 1 : 0 }, uSun: { value: new THREE.Vector2(P.sun.az, P.sun.el) } };
 
   // haze: the far marsh fades into the horizon colour
-  const mist = c3(P.mist);
-  scene.fog = new THREE.Fog(mist, skyName === 'overcast' ? 40 : 70, skyName === 'overcast' ? 650 : 950);
+  const fogged = skyName === 'fog', mist = c3(P.mist); if (fogged) mist.convertSRGBToLinear(); // thick fog has to match the sky exactly
+  scene.fog = fogged ? new THREE.Fog(mist, FOG[0], FOG[1]) : timber ? new THREE.Fog(mist, 30, 420) : new THREE.Fog(mist, skyName === 'overcast' ? 40 : 70, skyName === 'overcast' ? 650 : 950);
   fgScene.fog = scene.fog;
 
   // light: mostly soft skylight, a little sun
@@ -518,8 +533,10 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   sun.position.copy(sunDir).multiplyScalar(100);
   plantSun.uSunD.value.copy(sunDir); { const c = c3(P.sunCol); plantSun.uSunC.value.set(c.r, c.g, c.b); }
   plantSun.uBack.value = P.glow ? (skyName === 'dawn' ? 1.8 : 0.8) : 0.15; plantSun.uTop.value = 0.42 * P.sunI;
+  const hemiF = hemi.clone(), sunF = sun.clone();
   groups.bg.add(hemi, sun);
-  groups.fg.add(hemi.clone(), sun.clone());
+  groups.fg.add(hemiF, sunF);
+  W3.lights = { skyU, hemi: [hemi, hemiF], sun: [sun, sunF], hemiI: hemi.intensity, sunI: sun.intensity };
 
   // sky dome with a cloud deck: domain-warped noise on a flat layer overhead, lit from the sun side
   skyMat = new THREE.ShaderMaterial({
@@ -562,7 +579,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   groups.bg.add(sky);
 
   // far rise: a faint low line all the way round, no trees
-  {
+  if (!fogged && !timber) {
     const segs = 160, g = new THREE.BufferGeometry(), pos = [], idx = [];
     for (let i = 0; i <= segs; i++) {
       const a = i / segs * Math.PI * 2, r = 1500;
@@ -579,7 +596,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   const swell = (x, z) => Math.sin(x * 0.11 + 1.3) * Math.sin(z * 0.09 + 0.4) * 0.6 + Math.sin(x * 0.037 + z * 0.05) * 0.4; // stands of cover rise and fall, -1..1
 
   // the marsh itself: flooded under the first few yards of cover, damp ground behind (corn and rivers have their own)
-  if (!field && !river) {
+  if (!field && !river && !timber) {
     const snowC = new THREE.Color(0.8, 0.82, 0.85), cA = c3(P.marsh).lerp(snowC, snow * 0.8), cB = c3(P.gA).lerp(snowC, snow * 0.6), cC = c3(P.gC).lerp(snowC, snow * 0.5), cols = [];
     const segA = low ? 200 : 320, segR = low ? 60 : 90, pos = [], idx = [], wet = [], c = new THREE.Color();
     for (let j = 0; j <= segR; j++) for (let i = 0; i < segA; i++) {
@@ -594,17 +611,17 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   }
 
   // two painted strips of marsh, shared by every band of it (painting them is the slow part of building a scene)
-  const strips = field || river ? null : [grassTex(41, p), grassTex(42, p)];
+  const strips = field || river || timber ? null : [grassTex(41, p), grassTex(42, p)];
   const strip = (i) => { const t = strips[i].clone(); t.mipmaps = strips[i].mipmaps; t.needsUpdate = true; return t; };
   // the far marsh: bands of grass fading into the haze
-  if (!field && !river) for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
+  if (!field && !river && !timber && !fogged) for (const [r, h, sd, rep] of [[900, 8, 41, 60], [560, 6, 42, 44]]) {
     const tex = strip(sd - 41); tex.repeat.set(rep, 1);
     const g = new THREE.CylinderGeometry(r, r, h, 160, 1, true); g.translate(0, h / 2 - 0.5, 0);
     groups.bg.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, side: THREE.BackSide, alphaTest: 0.5 })));
   }
   // the marsh edge: rows of cover that follow the map's banks, each one farther back in than the last and
   // hazier with distance, with stands that rise and fall and patches that catch the light
-  if (!field && !river) for (const [level, h, sd] of [[-3.5, 2.8, 32], [-12, 3.8, 31], [-32, 4.1, 34], [-70, 4.5, 33]]) {
+  if (!field && !river && !timber) for (const [level, h, sd] of [[-3.5, 2.8, 32], [-12, 3.8, 31], [-32, 4.1, 34], [-70, 4.5, 33]]) {
     const pos = [], uv = [], idx = [], col = [], hz = [], mistC = c3(P.mist), c = new THREE.Color();
     for (const L of V.contour(level)) {
       let len = R() * 40, open = false, px = 0, pz = 0;
@@ -612,7 +629,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
         if (i % 2 && i < L.length - 1) return; // every other point is plenty
         const d = Math.hypot(X, Z); if (d < 24 || d > 620) { open = false; return; } // close in, real plants do the job
         if (open) len += Math.hypot(X - px, Z - pz); px = X; pz = Z;
-        const u = len / (h * 8), hh = h * lerp(0.6, 1, clamp((d - 35) / 90, 0, 1)) * (0.92 + 0.2 * swell(X, Z)), far = clamp((d - 50) / 420, 0, 0.46);
+        const u = len / (h * 8), hh = h * lerp(0.6, 1, clamp((d - 35) / 90, 0, 1)) * (0.92 + 0.2 * swell(X, Z)), far = fogged ? 0 : clamp((d - 50) / 420, 0, 0.46);
         const k = 1.0 + 0.16 * Math.sin(X * 0.13 + sd) * Math.sin(Z * 0.11 + sd * 3) + 0.1 * Math.sin(X * 0.4 + Z * 0.3);
         c.setRGB(k, k, k * 0.96).lerp(new THREE.Color(1.5, 1.5, 1.5), far * 0.5);
         const q = pos.length / 3; pos.push(X, -0.3, -Z, X, hh, -Z); uv.push(u, 0, u, 1); hz.push(far, far); col.push(c.r * 0.55, c.g * 0.55, c.b * 0.55, c.r, c.g, c.b);
@@ -667,7 +684,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
     uniforms: Object.assign({}, skyU, {
       uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: sunDir },
       uDeep: { value: v3(field ? mixc(P.deep, [74, 62, 42], 0.8) : P.deep) }, uShoreCol: { value: v3(P.gC).lerp(v3(P.marsh), 0.4) }, uGlit: { value: v3(P.glitter || [0, 0, 0]) }, uHasGlit: { value: P.glitter ? 1 : 0 },
-      uFog: { value: v3(P.mist) }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far },
+      uFog: { value: v3(P.mist) }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far }, uFogK: { value: fogged ? 1 : 0.8 },
       uWind: { value: sway.uWind.value }, uStr: sway.uStr,
       tRefl: { value: reflRT ? reflRT.texture : null }, uTexM: { value: texM }, uHasRefl: { value: useRefl ? 1 : 0 },
       uBed: { value: river ? 1 : 0 },
@@ -675,7 +692,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
     vertexShader: `uniform mat4 uTexM; varying vec3 vW; varying vec4 vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vP = uTexM * vec4(position, 1.0); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `varying vec3 vW; varying vec4 vP;
       uniform float uTime; uniform vec3 uCam; uniform vec3 uSunDir; uniform vec3 uDeep; uniform vec3 uShoreCol; uniform vec3 uGlit; uniform float uHasGlit;
-      uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar; uniform vec2 uWind; uniform float uStr;
+      uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar; uniform float uFogK; uniform vec2 uWind; uniform float uStr;
       uniform sampler2D tRefl; uniform float uHasRefl; uniform float uBed;
       ${SKY_GLSL}
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -728,7 +745,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
         float lit = uHasRefl > 0.5 ? smoothstep(0.22, 0.5, dot(refl, vec3(0.3, 0.6, 0.1))) : 1.0; // no sun glitter where timber or a bank stands in its way
         vec3 c = mix(deep, refl * 0.93, clamp(fres + 0.2, 0.0, 1.0));
         if (uHasGlit > 0.5) { float s = pow(max(dot(Rf, uSunDir), 0.0), 220.0) * lit; c += uGlit * s * 0.9; }
-        c = mix(c, uFog, smoothstep(uFogNear, uFogFar, dist) * 0.8);
+        c = mix(c, uFog, smoothstep(uFogNear, uFogFar, dist) * uFogK);
         float alpha = 1.0;
         if (uBed > 0.5) { // shallow river: the bottom is real geometry under here, so only the reflection is drawn on top
           alpha = clamp(fres * 1.1 + 0.03 + smoothstep(60.0, 400.0, dist) * 0.5, 0.0, 1.0);
@@ -773,17 +790,24 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
     let x = R() * tot; for (const n of names) { x -= W[n] || 0; if (x <= 0) return n; } return names[names.length - 1];
   };
   const beds = { fg: {}, bg: {} };
-  const put = (layer, kind, x, z, h, y) => { (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h, y]); };
+  // Mac's stand: nothing on it, only low stems between you and him, and what grows behind him is drawn behind him
+  const dogR = dog ? Math.hypot(dog.X, dog.Z) : 0, dogA = dog ? Math.atan2(dog.X, dog.Z) : 0;
+  const byDog = (gx, gz) => { // 0: not near him, 1: behind him, 2: in front of him, 3: on top of him
+    if (!dog || gz < 0) return 0; const r = Math.hypot(gx, gz); if (Math.abs(Math.atan2(gx, gz) - dogA) > 0.13 + 0.3 / Math.max(1, r)) return 0;
+    return r > dogR + 0.55 ? 1 : r < dogR - 0.55 ? 2 : 3;
+  };
+  const put = (layer, kind, x, z, h, y) => { const q = byDog(x, -z); if (q === 3 || (q === 2 && (h > 0.6 || R() < 0.6))) return; if (q === 2) h = Math.min(h, 0.34); if (q === 1) layer = 'bg'; (beds[layer][kind] = beds[layer][kind] || []).push([x, z, h * KIND[kind].h, y]); };
   const lane = (gx, gz, w) => gz > 1.0 && Math.abs(gx) < w + gz * 0.42; // the shooting lane out over the decoys
   // is this spot between you and something you need to see? (a decoy, or where the ducks land)
   const sights = keep.map((q) => { const d = Math.hypot(q.X, q.Z); return [Math.atan2(q.X, q.Z), d, Math.atan(1.5 / d) + 0.02]; });
   const inSight = (gx, gz) => { const a = Math.atan2(gx, gz), r = Math.hypot(gx, gz); return sights.some(([b, d, w]) => r < d && Math.abs(a - b) < w + 0.25 / r); };
+  if (timber) buildTimber({ groups, P, R, low, rng, coverageMips, view: V });
   if (river) buildRiver({ groups, P, p, R, low, rng, coverageMips, put, pick, lane, inSight, view: V, hide: SC.hide, timeU: sway.uTime });
 
   if (!river) {
 
   // the banks: plants along every edge of cover on the map, thickest where it's close enough to see them one by one
-  if (!field) {
+  if (!field && !timber) {
     const segs = []; let tot = 0;
     for (const L of V.contour(-0.3)) for (let i = 1; i < L.length; i++) {
       const [x0, z0] = L[i - 1], [x1, z1] = L[i], d = Math.hypot((x0 + x1) / 2, (z0 + z1) / 2); if (d < 11 || d > 300) continue;
@@ -800,7 +824,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
     }
   }
   // the hide: cattails behind you, a thick mixed bed all round the kayak with a lane open in front
-  if (!field) for (let i = 0; i < (low ? 260 : 520); i++) {
+  if (!field && !timber) for (let i = 0; i < (low ? 260 : 520); i++) {
     const az = (R() - 0.5) * Math.PI * 2, r = lerp(3, 18, Math.pow(R(), 0.7));
     const gx = Math.sin(az) * r, gz = Math.cos(az) * r;
     if (gz > 0 || (r > 6 && F(gx, gz) > 0.5)) continue;
@@ -833,7 +857,7 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   }
 
   if (field) {
-    buildCornField({ R, low, bg: groups.bg, fg: groups.fg, sway, mips: coverageMips, renderer: bgR, view: V, inSight,
+    buildCornField({ R, low, bg: groups.bg, fg: groups.fg, sway, mips: coverageMips, renderer: bgR, view: V, inSight, byDog,
       light: { hemiSky: c3(P.mid).lerp(new THREE.Color(1, 1, 1), 0.35), hemiGround: c3(P.marsh).multiplyScalar(0.6), hemiI: 1.9 * P.amb, sunCol: c3(P.sunCol), sunI: P.sunI, sunDir } });
   }
 
@@ -927,7 +951,27 @@ W3.build = function (name, seed = 7, sceneCfg = null, V = null, keep = []) {
   }
 
   W3.sunDir = sunDir;
+  lit = -1; W3.progress(0);
   resizeRenderers();
+};
+
+// how far along the hunt is, 0 to 1: before sunrise it gets lighter, and fog slowly thins out
+const FOG = [6, 62], FOG_END = [14, 110];
+let lit = -1;
+W3.progress = function (k) {
+  if (!scene || (skyName !== 'first' && skyName !== 'fog') || Math.abs(k - lit) < 0.004) return; lit = k;
+  if (skyName === 'fog') {
+    scene.fog.near = lerp(FOG[0], FOG_END[0], k); scene.fog.far = lerp(FOG[1], FOG_END[1], k);
+    waterMat.uniforms.uFogNear.value = scene.fog.near; waterMat.uniforms.uFogFar.value = scene.fog.far; return;
+  }
+  const A = PAL.first, B = PAL.dawn, e = Math.pow(k, 1.1), L = W3.lights, m = (key) => mixc(A[key], B[key], e);
+  Object.assign(P, { zen: m('zen'), mid: m('mid'), hz: m('hz'), glow: m('glow'), mist: m('mist'), deep: m('deep') });
+  P.sun.el = lerp(A.sun.el, B.sun.el, e);
+  const U = L.skyU; U.uZen.value.copy(v3(P.zen)); U.uMid.value.copy(v3(P.mid)); U.uHz.value.copy(v3(P.hz)); U.uGlow.value.copy(v3(P.glow)); U.uSun.value.y = P.sun.el;
+  skyMat.uniforms.uLit.value.copy(v3(m('cloudLit'))); skyMat.uniforms.uDark.value.copy(v3(m('cloudDark')));
+  waterMat.uniforms.uDeep.value.copy(v3(P.deep)); waterMat.uniforms.uFog.value.copy(v3(P.mist)); scene.fog.color.copy(c3(P.mist));
+  for (const h of L.hemi) h.intensity = L.hemiI * lerp(0.5, 1.45, e); for (const s of L.sun) s.intensity = L.sunI * lerp(0.5, 4, e);
+  plantSun.uTop.value = 0.42 * P.sunI * lerp(0.5, 4, e); plantSun.uBack.value = lerp(0.25, 1.4, e);
 };
 
 function disposeGroup(g) {
